@@ -1,20 +1,25 @@
 import {
-    adicionarAvaliacaoDb,
+    adicionarComentarioSessaoDb,
     atualizarConteudoDb,
     atualizarEpisodioDb,
     existeConteudoDb,
     existeSerieDb,
     listarConteudosDb,
+    listarSessoesDb,
+    normalizarStatusParaDb,
     obterConteudoPorIdDb,
     obterEstatisticasDb,
+    registrarSessaoDb,
     removerAvaliacaoDb,
+    removerAvaliacaoPorConteudoDb,
     removerConteudoDb,
+    removerSessaoDb,
     salvarConteudoDb,
+    salvarOuAtualizarAvaliacaoDb,
     salvarTemporadaDb
 } from '../services/dbService.js';
 
 const TIPOS_VALIDOS = ['filme', 'serie'];
-const STATUS_VALIDOS = ['assistido', 'assistindo', 'quero_assistir', 'abandonado'];
 
 function parsePositiveInt(value) {
     const parsed = Number.parseInt(value, 10);
@@ -29,7 +34,7 @@ export async function listarConteudos(req, res) {
             return res.status(400).json({ erro: 'Tipo inválido. Use "filme" ou "serie".' });
         }
 
-        if (status && !STATUS_VALIDOS.includes(status)) {
+        if (status && !normalizarStatusParaDb(status)) {
             return res.status(400).json({ erro: 'Status inválido.' });
         }
 
@@ -86,7 +91,7 @@ export async function salvarConteudo(req, res) {
             poster_url = null,
             sinopse = '',
             favorito = false,
-            status_biblioteca = 'quero_assistir',
+            status_biblioteca = 'Assistir Depois',
             data_lancamento = null,
             duracao = null,
             status_producao = null,
@@ -104,7 +109,7 @@ export async function salvarConteudo(req, res) {
         if (!titulo || typeof titulo !== 'string' || !titulo.trim()) {
             return res.status(400).json({ erro: 'Campo "titulo" é obrigatório.' });
         }
-        if (status_biblioteca !== null && !STATUS_VALIDOS.includes(status_biblioteca)) {
+        if (status_biblioteca !== null && !normalizarStatusParaDb(status_biblioteca)) {
             return res.status(400).json({ erro: 'Campo "status_biblioteca" inválido.' });
         }
 
@@ -113,7 +118,7 @@ export async function salvarConteudo(req, res) {
             return res.status(409).json({ erro: 'Conteúdo já está salvo na biblioteca.' });
         }
 
-        await salvarConteudoDb({
+        const salvo = await salvarConteudoDb({
             id_tmdb: idTmdb,
             tipo,
             titulo,
@@ -128,7 +133,7 @@ export async function salvarConteudo(req, res) {
             temporadas
         });
 
-        return res.status(201).json({ mensagem: 'Conteúdo salvo na biblioteca.', id_tmdb: idTmdb });
+        return res.status(201).json(salvo);
     } catch (error) {
         return res.status(500).json({ erro: 'Erro ao salvar conteúdo na biblioteca.', detalhe: error.message });
     }
@@ -143,7 +148,7 @@ export async function atualizarConteudo(req, res) {
 
         const { status_biblioteca, favorito } = req.body;
 
-        if (status_biblioteca !== undefined && status_biblioteca !== null && !STATUS_VALIDOS.includes(status_biblioteca)) {
+        if (status_biblioteca !== undefined && status_biblioteca !== null && !normalizarStatusParaDb(status_biblioteca)) {
             return res.status(400).json({ erro: 'Campo "status_biblioteca" inválido.' });
         }
 
@@ -188,8 +193,13 @@ export async function adicionarAvaliacao(req, res) {
         }
 
         const { nota_pessoal, texto_comentario } = req.body;
-        const nota = Number(nota_pessoal);
 
+        if (nota_pessoal === null) {
+            await removerAvaliacaoPorConteudoDb(idTmdb);
+            return res.json({ mensagem: 'Avaliação removida com sucesso.' });
+        }
+
+        const nota = Number(nota_pessoal);
         if (Number.isNaN(nota) || nota < 0 || nota > 10) {
             return res.status(400).json({ erro: 'A "nota_pessoal" deve ser um número entre 0 e 10.' });
         }
@@ -199,14 +209,33 @@ export async function adicionarAvaliacao(req, res) {
             return res.status(404).json({ erro: 'Conteúdo não encontrado na biblioteca.' });
         }
 
-        const idAvaliacao = await adicionarAvaliacaoDb(idTmdb, nota, texto_comentario);
+        const idAvaliacao = await salvarOuAtualizarAvaliacaoDb(idTmdb, nota, texto_comentario);
 
         return res.status(201).json({
             mensagem: 'Avaliação registrada com sucesso.',
-            id_avaliacao: idAvaliacao
+            id_avaliacao: idAvaliacao,
+            nota_pessoal: nota
         });
     } catch (error) {
         return res.status(500).json({ erro: 'Erro ao registrar avaliação.', detalhe: error.message });
+    }
+}
+
+export async function removerAvaliacaoPorConteudo(req, res) {
+    try {
+        const idTmdb = parsePositiveInt(req.params.id);
+        if (!idTmdb) {
+            return res.status(400).json({ erro: 'ID inválido.' });
+        }
+
+        const removida = await removerAvaliacaoPorConteudoDb(idTmdb);
+        if (!removida) {
+            return res.status(404).json({ erro: 'Avaliação não encontrada para este conteúdo.' });
+        }
+
+        return res.json({ mensagem: 'Avaliação removida com sucesso.' });
+    } catch (error) {
+        return res.status(500).json({ erro: 'Erro ao remover avaliação.', detalhe: error.message });
     }
 }
 
@@ -225,6 +254,77 @@ export async function removerAvaliacao(req, res) {
         return res.json({ mensagem: 'Avaliação removida com sucesso.', id_avaliacao: idAvaliacao });
     } catch (error) {
         return res.status(500).json({ erro: 'Erro ao remover avaliação.', detalhe: error.message });
+    }
+}
+
+export async function listarSessoes(req, res) {
+    try {
+        const idTmdb = req.query.id_tmdb ? parsePositiveInt(req.query.id_tmdb) : null;
+        const sessoes = await listarSessoesDb(idTmdb);
+        return res.json(sessoes);
+    } catch (error) {
+        return res.status(500).json({ erro: 'Erro ao listar sessões.', detalhe: error.message });
+    }
+}
+
+export async function registrarSessao(req, res) {
+    try {
+        const idTmdb = parsePositiveInt(req.params.id);
+        if (!idTmdb) {
+            return res.status(400).json({ erro: 'ID inválido.' });
+        }
+
+        const existe = await existeConteudoDb(idTmdb);
+        if (!existe) {
+            return res.status(404).json({ erro: 'Conteúdo não encontrado na biblioteca.' });
+        }
+
+        const { data, comentario } = req.body;
+        if (!data) {
+            return res.status(400).json({ erro: 'Campo "data" é obrigatório.' });
+        }
+
+        const novaSessao = await registrarSessaoDb(idTmdb, { data, comentario });
+        return res.status(201).json(novaSessao);
+    } catch (error) {
+        return res.status(500).json({ erro: 'Erro ao registrar sessão.', detalhe: error.message });
+    }
+}
+
+export async function adicionarComentarioSessao(req, res) {
+    try {
+        const idSessao = parsePositiveInt(req.params.idSessao);
+        if (!idSessao) {
+            return res.status(400).json({ erro: 'ID da sessão inválido.' });
+        }
+
+        const { comentario } = req.body;
+        if (!comentario || !comentario.trim()) {
+            return res.status(400).json({ erro: 'Texto do comentário é obrigatório.' });
+        }
+
+        const criado = await adicionarComentarioSessaoDb(idSessao, comentario);
+        return res.status(201).json(criado);
+    } catch (error) {
+        return res.status(500).json({ erro: 'Erro ao adicionar comentário na sessão.', detalhe: error.message });
+    }
+}
+
+export async function removerSessao(req, res) {
+    try {
+        const idSessao = parsePositiveInt(req.params.idSessao);
+        if (!idSessao) {
+            return res.status(400).json({ erro: 'ID da sessão inválido.' });
+        }
+
+        const removida = await removerSessaoDb(idSessao);
+        if (!removida) {
+            return res.status(404).json({ erro: 'Sessão não encontrada.' });
+        }
+
+        return res.json({ mensagem: 'Sessão removida com sucesso.' });
+    } catch (error) {
+        return res.status(500).json({ erro: 'Erro ao remover sessão.', detalhe: error.message });
     }
 }
 

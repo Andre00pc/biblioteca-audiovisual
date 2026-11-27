@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS conteudo_generos (
 -- 5. Tabela: Avaliação
 CREATE TABLE IF NOT EXISTS avaliacao (
     id_avaliacao INTEGER PRIMARY KEY AUTOINCREMENT,
-    id_tmdb INTEGER NOT NULL,
+    id_tmdb INTEGER NOT NULL UNIQUE,
     nota_pessoal REAL CHECK (nota_pessoal >= 0 AND nota_pessoal <= 10),
     data_avaliacao DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (id_tmdb) REFERENCES conteudo(id_tmdb) ON DELETE CASCADE

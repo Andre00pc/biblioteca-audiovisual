@@ -12,6 +12,32 @@ const INIT_SQL_PATH = path.resolve(__dirname, '../../database/init.sql');
 
 let dbInstance = null;
 
+const STATUS_FRONT_PARA_DB = {
+    'Assistir Depois': 'quero_assistir',
+    'Assistindo': 'assistindo',
+    'Concluído': 'assistido',
+    'Abandonado': 'abandonado',
+    'quero_assistir': 'quero_assistir',
+    'assistindo': 'assistindo',
+    'assistido': 'assistido',
+    'abandonado': 'abandonado'
+};
+
+const STATUS_DB_PARA_FRONT = {
+    'quero_assistir': 'Assistir Depois',
+    'assistindo': 'Assistindo',
+    'assistido': 'Concluído',
+    'abandonado': 'Abandonado'
+};
+
+export function normalizarStatusParaDb(status) {
+    return STATUS_FRONT_PARA_DB[status] || null;
+}
+
+function formatarStatusParaFront(status) {
+    return STATUS_DB_PARA_FRONT[status] || status;
+}
+
 export async function initDatabase() {
     if (dbInstance) {
         return dbInstance;
@@ -26,6 +52,21 @@ export async function initDatabase() {
 
     const initSql = await fs.readFile(INIT_SQL_PATH, 'utf-8');
     await db.exec(initSql);
+
+    await db.exec(`
+        CREATE TABLE IF NOT EXISTS sessao (
+            id_sessao INTEGER PRIMARY KEY AUTOINCREMENT,
+            id_tmdb INTEGER NOT NULL,
+            data DATE NOT NULL,
+            FOREIGN KEY (id_tmdb) REFERENCES conteudo(id_tmdb) ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS sessao_comentario (
+            id_comentario INTEGER PRIMARY KEY AUTOINCREMENT,
+            id_sessao INTEGER NOT NULL,
+            texto_comentario TEXT NOT NULL,
+            FOREIGN KEY (id_sessao) REFERENCES sessao(id_sessao) ON DELETE CASCADE
+        );
+    `);
 
     dbInstance = db;
     return dbInstance;
@@ -50,8 +91,11 @@ export async function listarConteudosDb({ tipo, status, favorito, q } = {}) {
     }
 
     if (status) {
-        conditions.push('c.status_biblioteca = ?');
-        params.push(status);
+        const statusDb = normalizarStatusParaDb(status);
+        if (statusDb) {
+            conditions.push('c.status_biblioteca = ?');
+            params.push(statusDb);
+        }
     }
 
     if (favorito !== undefined) {
@@ -69,22 +113,18 @@ export async function listarConteudosDb({ tipo, status, favorito, q } = {}) {
     const itens = await db.all(
         `
         SELECT
+            c.rowid AS adicionado,
             c.*,
             f.data_lancamento,
             f.duracao,
             s.status_producao,
-            (
-                SELECT a.nota_pessoal
-                FROM avaliacao a
-                WHERE a.id_tmdb = c.id_tmdb
-                ORDER BY a.data_avaliacao DESC, a.id_avaliacao DESC
-                LIMIT 1
-            ) AS nota_pessoal
+            a.nota_pessoal
         FROM conteudo c
         LEFT JOIN filme f ON f.id_tmdb = c.id_tmdb
         LEFT JOIN serie s ON s.id_tmdb = c.id_tmdb
+        LEFT JOIN avaliacao a ON a.id_tmdb = c.id_tmdb
         ${whereClause}
-        ORDER BY c.titulo ASC
+        ORDER BY c.rowid DESC
         `,
         params
     );
@@ -100,6 +140,7 @@ export async function listarConteudosDb({ tipo, status, favorito, q } = {}) {
 
     return itens.map((item) => ({
         ...item,
+        status_biblioteca: formatarStatusParaFront(item.status_biblioteca),
         favorito: Boolean(item.favorito),
         generos: generosPorItem.get(item.id_tmdb) || []
     }));
@@ -139,6 +180,7 @@ export async function obterEstatisticasDb() {
     const mediaNotas = await db.get(`
         SELECT ROUND(AVG(nota_pessoal), 1) AS media_notas
         FROM avaliacao
+        WHERE nota_pessoal IS NOT NULL
     `);
 
     const porGenero = await db.all(`
@@ -189,13 +231,18 @@ export async function obterConteudoPorIdDb(idTmdb) {
     const conteudo = await db.get(
         `
         SELECT
+            c.rowid AS adicionado,
             c.*,
             f.data_lancamento,
             f.duracao,
-            s.status_producao
+            s.status_producao,
+            a.id_avaliacao,
+            a.nota_pessoal,
+            a.data_avaliacao
         FROM conteudo c
         LEFT JOIN filme f ON f.id_tmdb = c.id_tmdb
         LEFT JOIN serie s ON s.id_tmdb = c.id_tmdb
+        LEFT JOIN avaliacao a ON a.id_tmdb = c.id_tmdb
         WHERE c.id_tmdb = ?
         `,
         [idTmdb]
@@ -210,39 +257,12 @@ export async function obterConteudoPorIdDb(idTmdb) {
         [idTmdb]
     );
 
-    const avaliacoesRows = await db.all(
-        `
-        SELECT
-            a.id_avaliacao,
-            a.nota_pessoal,
-            a.data_avaliacao,
-            ac.id_comentario,
-            ac.texto_comentario
-        FROM avaliacao a
-        LEFT JOIN avaliacao_comentario ac ON ac.id_avaliacao = a.id_avaliacao
-        WHERE a.id_tmdb = ?
-        ORDER BY a.data_avaliacao DESC, a.id_avaliacao DESC
-        `,
-        [idTmdb]
-    );
-
-    const avaliacoesMap = new Map();
-    for (const row of avaliacoesRows) {
-        if (!avaliacoesMap.has(row.id_avaliacao)) {
-            avaliacoesMap.set(row.id_avaliacao, {
-                id_avaliacao: row.id_avaliacao,
-                nota_pessoal: row.nota_pessoal,
-                data_avaliacao: row.data_avaliacao,
-                comentarios: []
-            });
-        }
-        if (row.id_comentario) {
-            avaliacoesMap.get(row.id_avaliacao).comentarios.push({
-                id_comentario: row.id_comentario,
-                texto_comentario: row.texto_comentario
-            });
-        }
-    }
+    const comentariosAvaliacao = conteudo.id_avaliacao
+        ? await db.all(
+            'SELECT id_comentario, texto_comentario FROM avaliacao_comentario WHERE id_avaliacao = ?',
+            [conteudo.id_avaliacao]
+        )
+        : [];
 
     let temporadas = [];
     if (conteudo.tipo === 'serie') {
@@ -274,15 +294,17 @@ export async function obterConteudoPorIdDb(idTmdb) {
 
         temporadas = temporadasRows.map((temp) => ({
             ...temp,
+            total_episodios: (episodiosPorTemporada.get(temp.id_tmdb_temporada) || []).length,
             episodios: episodiosPorTemporada.get(temp.id_tmdb_temporada) || []
         }));
     }
 
     return {
         ...conteudo,
+        status_biblioteca: formatarStatusParaFront(conteudo.status_biblioteca),
         favorito: Boolean(conteudo.favorito),
         generos: generosRows.map((g) => g.nome_genero),
-        avaliacoes: Array.from(avaliacoesMap.values()),
+        comentarios_avaliacao: comentariosAvaliacao,
         temporadas
     };
 }
@@ -300,21 +322,22 @@ export async function existeSerieDb(idTmdb) {
 }
 
 export async function salvarConteudoDb({
-    id_tmdb,
-    tipo,
-    titulo,
-    poster_url = null,
-    sinopse = '',
-    favorito = false,
-    status_biblioteca = 'quero_assistir',
-    data_lancamento = null,
-    duracao = null,
-    status_producao = null,
-    generos = [],
-    temporadas = []
-}) {
+                                           id_tmdb,
+                                           tipo,
+                                           titulo,
+                                           poster_url = null,
+                                           sinopse = '',
+                                           favorito = false,
+                                           status_biblioteca = 'quero_assistir',
+                                           data_lancamento = null,
+                                           duracao = null,
+                                           status_producao = null,
+                                           generos = [],
+                                           temporadas = []
+                                       }) {
     const db = await getDb();
     let transactionStarted = false;
+    const statusDb = normalizarStatusParaDb(status_biblioteca) || 'quero_assistir';
 
     try {
         await db.exec('BEGIN TRANSACTION;');
@@ -325,7 +348,7 @@ export async function salvarConteudoDb({
             INSERT INTO conteudo (id_tmdb, tipo, titulo, poster_url, sinopse, favorito, status_biblioteca)
             VALUES (?, ?, ?, ?, ?, ?, ?)
             `,
-            [id_tmdb, tipo, titulo.trim(), poster_url, sinopse, favorito ? 1 : 0, status_biblioteca]
+            [id_tmdb, tipo, titulo.trim(), poster_url, sinopse, favorito ? 1 : 0, statusDb]
         );
 
         if (tipo === 'filme') {
@@ -390,7 +413,7 @@ export async function salvarConteudoDb({
 
         await db.exec('COMMIT;');
         transactionStarted = false;
-        return id_tmdb;
+        return obterConteudoPorIdDb(id_tmdb);
     } catch (error) {
         if (transactionStarted) {
             await db.exec('ROLLBACK;');
@@ -405,8 +428,9 @@ export async function atualizarConteudoDb(idTmdb, { status_biblioteca, favorito 
     const params = [];
 
     if (status_biblioteca !== undefined) {
+        const statusDb = normalizarStatusParaDb(status_biblioteca);
         updates.push('status_biblioteca = ?');
-        params.push(status_biblioteca);
+        params.push(statusDb);
     }
 
     if (favorito !== undefined) {
@@ -425,8 +449,7 @@ export async function atualizarConteudoDb(idTmdb, { status_biblioteca, favorito 
         return null;
     }
 
-    const atualizado = await db.get('SELECT * FROM conteudo WHERE id_tmdb = ?', [idTmdb]);
-    return { ...atualizado, favorito: Boolean(atualizado.favorito) };
+    return obterConteudoPorIdDb(idTmdb);
 }
 
 export async function removerConteudoDb(idTmdb) {
@@ -435,7 +458,7 @@ export async function removerConteudoDb(idTmdb) {
     return result.changes > 0;
 }
 
-export async function adicionarAvaliacaoDb(idTmdb, nota, textoComentario) {
+export async function salvarOuAtualizarAvaliacaoDb(idTmdb, nota, textoComentario) {
     const db = await getDb();
     let transactionStarted = false;
 
@@ -443,12 +466,19 @@ export async function adicionarAvaliacaoDb(idTmdb, nota, textoComentario) {
         await db.exec('BEGIN TRANSACTION;');
         transactionStarted = true;
 
-        const insertAvaliacao = await db.run(
-            'INSERT INTO avaliacao (id_tmdb, nota_pessoal) VALUES (?, ?)',
+        await db.run(
+            `
+            INSERT INTO avaliacao (id_tmdb, nota_pessoal, data_avaliacao)
+            VALUES (?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(id_tmdb) DO UPDATE SET
+                nota_pessoal = excluded.nota_pessoal,
+                data_avaliacao = CURRENT_TIMESTAMP
+            `,
             [idTmdb, nota]
         );
 
-        const idAvaliacao = insertAvaliacao.lastID;
+        const row = await db.get('SELECT id_avaliacao FROM avaliacao WHERE id_tmdb = ?', [idTmdb]);
+        const idAvaliacao = row.id_avaliacao;
 
         if (typeof textoComentario === 'string' && textoComentario.trim()) {
             await db.run(
@@ -468,10 +498,88 @@ export async function adicionarAvaliacaoDb(idTmdb, nota, textoComentario) {
     }
 }
 
+export async function removerAvaliacaoPorConteudoDb(idTmdb) {
+    const db = await getDb();
+    const result = await db.run('DELETE FROM avaliacao WHERE id_tmdb = ?', [idTmdb]);
+    return result.changes > 0;
+}
+
 export async function removerAvaliacaoDb(idAvaliacao) {
     const db = await getDb();
     const result = await db.run('DELETE FROM avaliacao WHERE id_avaliacao = ?', [idAvaliacao]);
     return result.changes > 0;
+}
+
+export async function listarSessoesDb(idTmdb = null) {
+    const db = await getDb();
+    const where = idTmdb ? 'WHERE s.id_tmdb = ?' : '';
+    const params = idTmdb ? [idTmdb] : [];
+
+    const sessoes = await db.all(
+        `SELECT s.* FROM sessao s ${where} ORDER BY s.data DESC, s.id_sessao DESC`,
+        params
+    );
+
+    const comentariosRows = await db.all('SELECT id_sessao, texto_comentario FROM sessao_comentario ORDER BY id_comentario ASC');
+    const comentariosMap = new Map();
+    for (const c of comentariosRows) {
+        if (!comentariosMap.has(c.id_sessao)) {
+            comentariosMap.set(c.id_sessao, []);
+        }
+        comentariosMap.get(c.id_sessao).push(c.texto_comentario);
+    }
+
+    return sessoes.map((s) => ({
+        ...s,
+        comentarios: comentariosMap.get(s.id_sessao) || []
+    }));
+}
+
+export async function registrarSessaoDb(idTmdb, { data, comentario }) {
+    const db = await getDb();
+    let transactionStarted = false;
+
+    try {
+        await db.exec('BEGIN TRANSACTION;');
+        transactionStarted = true;
+
+        const res = await db.run(
+            'INSERT INTO sessao (id_tmdb, data) VALUES (?, ?)',
+            [idTmdb, data]
+        );
+        const idSessao = res.lastID;
+
+        if (typeof comentario === 'string' && comentario.trim()) {
+            await db.run(
+                'INSERT INTO sessao_comentario (id_sessao, texto_comentario) VALUES (?, ?)',
+                [idSessao, comentario.trim()]
+            );
+        }
+
+        await db.exec('COMMIT;');
+        transactionStarted = false;
+        return { id_sessao: idSessao, id_tmdb: idTmdb, data, comentarios: comentario?.trim() ? [comentario.trim()] : [] };
+    } catch (error) {
+        if (transactionStarted) {
+            await db.exec('ROLLBACK;');
+        }
+        throw error;
+    }
+}
+
+export async function adicionarComentarioSessaoDb(idSessao, texto) {
+    const db = await getDb();
+    const res = await db.run(
+        'INSERT INTO sessao_comentario (id_sessao, texto_comentario) VALUES (?, ?)',
+        [idSessao, texto.trim()]
+    );
+    return { id_comentario: res.lastID, id_sessao: idSessao, texto_comentario: texto.trim() };
+}
+
+export async function removerSessaoDb(idSessao) {
+    const db = await getDb();
+    const res = await db.run('DELETE FROM sessao WHERE id_sessao = ?', [idSessao]);
+    return res.changes > 0;
 }
 
 export async function salvarTemporadaDb(idTmdbSerie, { id_tmdb_temporada, numero_temporada, nome, episodios = [] }) {
