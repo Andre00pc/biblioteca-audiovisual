@@ -1,164 +1,153 @@
-//  teste que imita o TMDB (TEMPORÁRIO)
-// todo: dps apagar esse bloco e trocar buscarTmdb e detalhes por fetch
-const CATALOGO_TMDB = [
-    {
-        id_tmdb: 101,
-        tipo: 'filme',
-        titulo: 'Filme de Teste',
-        poster_url: null,
-        sinopse: 'Sinopse de teste do primeiro filme.',
-        data_lancamento: '2010-07-16',
-        nota_tmdb: 8.4,
-        generos: ['Ficção científica', 'Ação'],
-        duracao: 148,
-    },
-    {
-        id_tmdb: 102,
-        tipo: 'filme',
-        titulo: 'Outro Filme de Teste',
-        poster_url: null,
-        sinopse: 'Sinopse de teste do segundo filme.',
-        data_lancamento: '2021-10-22',
-        nota_tmdb: 7.9,
-        generos: ['Drama'],
-        duracao: 155,
-    },
-    {
-        id_tmdb: 201,
-        tipo: 'serie',
-        titulo: 'Série de Teste',
-        poster_url: null,
-        sinopse: 'Sinopse de teste da série.',
-        data_lancamento: '2017-12-01',
-        nota_tmdb: 8.7,
-        generos: ['Drama', 'Suspense'],
-        status_producao: 'Ended',
-        temporadas: [
-            { id_tmdb_temporada: 2011, id_tmdb_serie: 201, numero_temporada: 1, nome: 'Temporada 1', total_episodios: 3 },
-            { id_tmdb_temporada: 2012, id_tmdb_serie: 201, numero_temporada: 2, nome: 'Temporada 2', total_episodios: 2 },
-        ],
-    },
-];
+// URL base da API do backend
+const API_BASE = 'http://localhost:3000/api';
 
-const EPISODIOS_TESTE = [
-    { id_tmdb_episodio: 1, numero_episodio: 1, titulo: 'Episódio de teste 1', sinopse: '', duracao: 60, data_exibicao: '2017-12-01' },
-    { id_tmdb_episodio: 2, numero_episodio: 2, titulo: 'Episódio de teste 2', sinopse: '', duracao: 55, data_exibicao: '2017-12-08' },
-    { id_tmdb_episodio: 3, numero_episodio: 3, titulo: 'Episódio de teste 3', sinopse: '', duracao: 58, data_exibicao: '2017-12-15' },
-];
-
-const DB = {
-    conteudos: [
-        {
-            id_tmdb: 1,
-            tipo: 'filme',
-            titulo: 'Título de Teste 1',
-            data_lancamento: '2010-07-16',
-            sinopse: 'Texto de teste da sinopse.',
-            generos: ['Ficção científica', 'Ação'],
-            duracao: 148,
-            nota_tmdb: 8.4,
-            status_biblioteca: 'Concluído',
-            favorito: true,
-            nota_pessoal: 9,
-            poster_url: null,
-            adicionado: 3,
+// Helper central: todas as chamadas à API passam por aqui
+async function request(endpoint, options = {}) {
+    const response = await fetch(`${API_BASE}${endpoint}`, {
+        ...options,
+        // headers vem depois de ...options para não ser sobrescrito por ele
+        headers: {
+            'Content-Type': 'application/json',
+            ...options.headers,
         },
-    ],
+    });
 
-    sessoes: [
-        { id_sessao: 1, id_tmdb: 1, data: '2026-10-18', comentarios: ['Comentário de teste.', 'Outro comentário da mesma sessão.'] },
-        { id_sessao: 2, id_tmdb: 1, data: '2026-09-22', comentarios: [] },
-        { id_sessao: 3, id_tmdb: 1, data: '2026-07-02', comentarios: [] },
-    ],
-};
+    // 409 = conflito (ex.: conteúdo já está na biblioteca). Não é erro, devolve null
+    if (response.status === 409) {
+        return null;
+    }
+
+    // Respostas sem corpo JSON viram null em vez de quebrar
+    const data = await response.json().catch(() => null);
+
+    // Anexa o status HTTP ao erro para quem chama poder tratar (ex.: 404)
+    if (!response.ok) {
+        const error = new Error(data?.erro || `Erro na requisição (${response.status})`);
+        error.status = response.status;
+        throw error;
+    }
+
+    return data;
+}
 
 export const api = {
+    // ---------- Biblioteca ----------
+
     async listarConteudos() {
-        return DB.conteudos;
+        return request('/biblioteca');
     },
 
     async listarSessoes() {
-        return [...DB.sessoes].sort((a, b) => b.data.localeCompare(a.data));
+        return request('/biblioteca/sessoes');
     },
 
+    // Devolve null se o conteúdo não estiver na biblioteca (404)
     async buscarConteudo(id) {
-        return DB.conteudos.find(x => x.id_tmdb === id) || null;
+        try {
+            return await request(`/biblioteca/${id}`);
+        } catch (error) {
+            if (error.status === 404) return null;
+            throw error;
+        }
     },
 
+    // Busca o valor atual e inverte (o backend não tem endpoint de toggle)
     async alternarFavorito(id) {
-        const c = DB.conteudos.find(x => x.id_tmdb === id);
-        c.favorito = !c.favorito;
-        return c;
+        const atual = await this.buscarConteudo(id);
+        if (!atual) return null;
+
+        return request(`/biblioteca/${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ favorito: !atual.favorito }),
+        });
     },
 
     async mudarEstado(id, estado) {
-        const c = DB.conteudos.find(x => x.id_tmdb === id);
-        c.status_biblioteca = estado;
-        return c;
+        return request(`/biblioteca/${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status_biblioteca: estado }),
+        });
     },
 
+    // As sessões do conteúdo são apagadas junto (cascade no banco)
     async removerConteudo(id) {
-        const i = DB.conteudos.findIndex(x => x.id_tmdb === id);
-        if (i >= 0) DB.conteudos.splice(i, 1);
-        DB.sessoes = DB.sessoes.filter(s => s.id_tmdb !== id);
+        return request(`/biblioteca/${id}`, {
+            method: 'DELETE',
+        });
     },
 
+    // nota === null remove a avaliação; qualquer outro valor cria/atualiza
     async avaliarConteudo(id, nota) {
-        const c = DB.conteudos.find(x => x.id_tmdb === id);
-        c.nota_pessoal = nota;
-        return c;
+        if (nota === null) {
+            try {
+                await request(`/biblioteca/${id}/avaliacao`, {
+                    method: 'DELETE',
+                });
+            } catch (error) {
+                // Remover uma nota que não existe não é um erro para a UI
+                if (error.status !== 404) throw error;
+            }
+        } else {
+            await request(`/biblioteca/${id}/avaliacao`, {
+                method: 'PUT',
+                body: JSON.stringify({ nota_pessoal: nota }),
+            });
+        }
+
+        // O backend não devolve o conteúdo; busca de novo para a UI atualizar
+        return this.buscarConteudo(id);
     },
+
+    // ---------- Sessões (histórico de visualizações) ----------
 
     async registrarSessao(id, { data, comentario }) {
-        const id_sessao = Math.max(0, ...DB.sessoes.map(s => s.id_sessao)) + 1;
-        DB.sessoes.push({
-            id_sessao,
-            id_tmdb: id,
-            data,
-            comentarios: comentario ? [comentario] : [],
+        return request(`/biblioteca/${id}/sessoes`, {
+            method: 'POST',
+            body: JSON.stringify({ data, comentario }),
         });
     },
 
     async adicionarComentario(idSessao, texto) {
-        const s = DB.sessoes.find(x => x.id_sessao === idSessao);
-        if (s) s.comentarios.push(texto);
+        return request(`/biblioteca/sessoes/${idSessao}/comentarios`, {
+            method: 'POST',
+            body: JSON.stringify({ comentario: texto }),
+        });
     },
 
-    async removerSessao(id) {
-        DB.sessoes = DB.sessoes.filter(s => s.id_sessao !== id);
+    async removerSessao(idSessao) {
+        return request(`/biblioteca/sessoes/${idSessao}`, {
+            method: 'DELETE',
+        });
     },
 
+    // Devolve null se o conteúdo já estiver salvo (409)
     async adicionarConteudo(detalhes, estado) {
-        const jaExiste = DB.conteudos.some(c => c.tipo === detalhes.tipo && c.id_tmdb === detalhes.id_tmdb);
-        if (jaExiste) return null;
-
-        const novo = {
-            ...detalhes,
-            status_biblioteca: estado.status_biblioteca,
-            favorito: estado.favorito,
-            nota_pessoal: null,
-            adicionado: Date.now(),
-        };
-        DB.conteudos.push(novo);
-        return novo;
+        return request('/biblioteca', {
+            method: 'POST',
+            body: JSON.stringify({
+                ...detalhes,
+                status_biblioteca: estado.status_biblioteca,
+                favorito: estado.favorito,
+            }),
+        });
     },
 
+    // ---------- TMDB ----------
+
+    // O backend exige "q"; com busca vazia nem faz a requisição
     async buscarTmdb(q, tipo) {
-        const termo = q.trim().toLowerCase();
-        const results = CATALOGO_TMDB
-            .filter(c => c.tipo === tipo && c.titulo.toLowerCase().includes(termo))
-            .map(({ id_tmdb, tipo, titulo, poster_url, sinopse, data_lancamento, nota_tmdb }) => ({
-                id_tmdb, tipo, titulo, poster_url, sinopse, data_lancamento, nota_tmdb,
-            }));
-        return { results };
+        if (!q || !q.trim()) return { results: [] };
+
+        const params = new URLSearchParams({ q: q.trim(), tipo });
+        return request(`/tmdb/buscar?${params.toString()}`);
     },
 
+    // tipo: 'filme' ou 'serie'
     async detalhes(tipo, id) {
-        return CATALOGO_TMDB.find(c => c.tipo === tipo && c.id_tmdb === id);
+        return request(`/tmdb/${tipo}/${id}`);
     },
 
     async temporada(idSerie, numero) {
-        const total = numero === 1 ? 3 : 2;
-        return { numero_temporada: numero, episodios: EPISODIOS_TESTE.slice(0, total) };
+        return request(`/tmdb/serie/${idSerie}/temporada/${numero}`);
     },
 };
