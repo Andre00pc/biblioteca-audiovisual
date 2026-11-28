@@ -31,6 +31,6 @@ O projeto é uma Single Page Application (SPA) focada em rastrear o consumo audi
 ## Equipe de Desenvolvimento
 
 - André 
-- Daniel
+- Dhaniel
 - João Pedro
 - Júlia
