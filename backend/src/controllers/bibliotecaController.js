@@ -1,19 +1,17 @@
 import {
-    adicionarComentarioSessaoDb,
     atualizarConteudoDb,
-    atualizarEpisodioDb,
     existeConteudoDb,
     existeSerieDb,
+    listarComentariosDb,
     listarConteudosDb,
-    listarSessoesDb,
     normalizarStatusParaDb,
     obterConteudoPorIdDb,
     obterEstatisticasDb,
-    registrarSessaoDb,
+    registrarComentarioDb,
     removerAvaliacaoDb,
-    removerAvaliacaoPorConteudoDb,
+    removerComentarioDb,
     removerConteudoDb,
-    removerSessaoDb,
+    removerNotaAvaliacaoDb,
     salvarConteudoDb,
     salvarOuAtualizarAvaliacaoDb,
     salvarTemporadaDb
@@ -192,11 +190,11 @@ export async function adicionarAvaliacao(req, res) {
             return res.status(400).json({ erro: 'ID inválido.' });
         }
 
-        const { nota_pessoal, texto_comentario } = req.body;
+        const { nota_pessoal, texto_comentario, data_comentario } = req.body;
 
         if (nota_pessoal === null) {
-            await removerAvaliacaoPorConteudoDb(idTmdb);
-            return res.json({ mensagem: 'Avaliação removida com sucesso.' });
+            await removerNotaAvaliacaoDb(idTmdb);
+            return res.json({ mensagem: 'Nota removida com sucesso.' });
         }
 
         const nota = Number(nota_pessoal);
@@ -209,7 +207,7 @@ export async function adicionarAvaliacao(req, res) {
             return res.status(404).json({ erro: 'Conteúdo não encontrado na biblioteca.' });
         }
 
-        const idAvaliacao = await salvarOuAtualizarAvaliacaoDb(idTmdb, nota, texto_comentario);
+        const idAvaliacao = await salvarOuAtualizarAvaliacaoDb(idTmdb, nota, texto_comentario, data_comentario);
 
         return res.status(201).json({
             mensagem: 'Avaliação registrada com sucesso.',
@@ -228,12 +226,12 @@ export async function removerAvaliacaoPorConteudo(req, res) {
             return res.status(400).json({ erro: 'ID inválido.' });
         }
 
-        const removida = await removerAvaliacaoPorConteudoDb(idTmdb);
+        const removida = await removerNotaAvaliacaoDb(idTmdb);
         if (!removida) {
             return res.status(404).json({ erro: 'Avaliação não encontrada para este conteúdo.' });
         }
 
-        return res.json({ mensagem: 'Avaliação removida com sucesso.' });
+        return res.json({ mensagem: 'Nota da avaliação removida com sucesso.' });
     } catch (error) {
         return res.status(500).json({ erro: 'Erro ao remover avaliação.', detalhe: error.message });
     }
@@ -257,17 +255,19 @@ export async function removerAvaliacao(req, res) {
     }
 }
 
-export async function listarSessoes(req, res) {
+// ---------- Comentários ----------
+
+export async function listarComentarios(req, res) {
     try {
         const idTmdb = req.query.id_tmdb ? parsePositiveInt(req.query.id_tmdb) : null;
-        const sessoes = await listarSessoesDb(idTmdb);
-        return res.json(sessoes);
+        const comentarios = await listarComentariosDb(idTmdb);
+        return res.json(comentarios);
     } catch (error) {
-        return res.status(500).json({ erro: 'Erro ao listar sessões.', detalhe: error.message });
+        return res.status(500).json({ erro: 'Erro ao listar comentários.', detalhe: error.message });
     }
 }
 
-export async function registrarSessao(req, res) {
+export async function registrarComentario(req, res) {
     try {
         const idTmdb = parsePositiveInt(req.params.id);
         if (!idTmdb) {
@@ -283,48 +283,32 @@ export async function registrarSessao(req, res) {
         if (!data) {
             return res.status(400).json({ erro: 'Campo "data" é obrigatório.' });
         }
-
-        const novaSessao = await registrarSessaoDb(idTmdb, { data, comentario });
-        return res.status(201).json(novaSessao);
-    } catch (error) {
-        return res.status(500).json({ erro: 'Erro ao registrar sessão.', detalhe: error.message });
-    }
-}
-
-export async function adicionarComentarioSessao(req, res) {
-    try {
-        const idSessao = parsePositiveInt(req.params.idSessao);
-        if (!idSessao) {
-            return res.status(400).json({ erro: 'ID da sessão inválido.' });
-        }
-
-        const { comentario } = req.body;
         if (!comentario || !comentario.trim()) {
-            return res.status(400).json({ erro: 'Texto do comentário é obrigatório.' });
+            return res.status(400).json({ erro: 'Campo "comentario" é obrigatório.' });
         }
 
-        const criado = await adicionarComentarioSessaoDb(idSessao, comentario);
-        return res.status(201).json(criado);
+        const novoComentario = await registrarComentarioDb(idTmdb, { data, comentario });
+        return res.status(201).json(novoComentario);
     } catch (error) {
-        return res.status(500).json({ erro: 'Erro ao adicionar comentário na sessão.', detalhe: error.message });
+        return res.status(500).json({ erro: 'Erro ao registrar comentário.', detalhe: error.message });
     }
 }
 
-export async function removerSessao(req, res) {
+export async function removerComentario(req, res) {
     try {
-        const idSessao = parsePositiveInt(req.params.idSessao);
-        if (!idSessao) {
-            return res.status(400).json({ erro: 'ID da sessão inválido.' });
+        const idComentario = parsePositiveInt(req.params.idComentario);
+        if (!idComentario) {
+            return res.status(400).json({ erro: 'ID do comentário inválido.' });
         }
 
-        const removida = await removerSessaoDb(idSessao);
-        if (!removida) {
-            return res.status(404).json({ erro: 'Sessão não encontrada.' });
+        const removido = await removerComentarioDb(idComentario);
+        if (!removido) {
+            return res.status(404).json({ erro: 'Comentário não encontrado.' });
         }
 
-        return res.json({ mensagem: 'Sessão removida com sucesso.' });
+        return res.json({ mensagem: 'Comentário removido com sucesso.' });
     } catch (error) {
-        return res.status(500).json({ erro: 'Erro ao remover sessão.', detalhe: error.message });
+        return res.status(500).json({ erro: 'Erro ao remover comentário.', detalhe: error.message });
     }
 }
 
@@ -356,28 +340,5 @@ export async function salvarTemporada(req, res) {
         return res.status(201).json({ mensagem: 'Temporada e episódios sincronizados.', id_tmdb_temporada: idTemporada });
     } catch (error) {
         return res.status(500).json({ erro: 'Erro ao salvar temporada.', detalhe: error.message });
-    }
-}
-
-export async function atualizarEpisodio(req, res) {
-    try {
-        const idEpisodio = parsePositiveInt(req.params.idEpisodio);
-        if (!idEpisodio) {
-            return res.status(400).json({ erro: 'ID do episódio inválido.' });
-        }
-
-        const { assistido } = req.body;
-        if (typeof assistido !== 'boolean' && assistido !== 0 && assistido !== 1) {
-            return res.status(400).json({ erro: 'Campo "assistido" deve ser booleano (true/false).' });
-        }
-
-        const episodio = await atualizarEpisodioDb(idEpisodio, assistido);
-        if (!episodio) {
-            return res.status(404).json({ erro: 'Episódio não encontrado.' });
-        }
-
-        return res.json(episodio);
-    } catch (error) {
-        return res.status(500).json({ erro: 'Erro ao atualizar episódio.', detalhe: error.message });
     }
 }

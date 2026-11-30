@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS conteudo (
     sinopse TEXT,
     favorito BOOLEAN DEFAULT 0,
     status_biblioteca TEXT CHECK (status_biblioteca IN ('assistido', 'assistindo', 'quero_assistir', 'abandonado'))
-    );
+);
 
 -- 2. Especialização: Filme
 CREATE TABLE IF NOT EXISTS filme (
@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS filme (
     data_lancamento DATE,
     duracao INTEGER,
     FOREIGN KEY (id_tmdb) REFERENCES conteudo(id_tmdb) ON DELETE CASCADE
-    );
+);
 
 -- 3. Especialização: Série
 CREATE TABLE IF NOT EXISTS serie (
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS serie (
     data_primeiro_episodio DATE,
     status_producao TEXT,
     FOREIGN KEY (id_tmdb) REFERENCES conteudo(id_tmdb) ON DELETE CASCADE
-    );
+);
 
 -- 4. Tabela de Gêneros
 CREATE TABLE IF NOT EXISTS conteudo_generos (
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS conteudo_generos (
     nome_genero TEXT NOT NULL,
     PRIMARY KEY (id_tmdb, nome_genero),
     FOREIGN KEY (id_tmdb) REFERENCES conteudo(id_tmdb) ON DELETE CASCADE
-    );
+);
 
 -- 5. Tabela: Avaliação
 CREATE TABLE IF NOT EXISTS avaliacao (
@@ -40,15 +40,16 @@ CREATE TABLE IF NOT EXISTS avaliacao (
     nota_pessoal REAL CHECK (nota_pessoal >= 0 AND nota_pessoal <= 10),
     data_avaliacao DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (id_tmdb) REFERENCES conteudo(id_tmdb) ON DELETE CASCADE
-    );
+);
 
 -- 6. Tabela: Comentários
 CREATE TABLE IF NOT EXISTS avaliacao_comentario (
     id_comentario INTEGER PRIMARY KEY AUTOINCREMENT,
     id_avaliacao INTEGER NOT NULL,
+    data_comentario DATE NOT NULL,
     texto_comentario TEXT NOT NULL,
     FOREIGN KEY (id_avaliacao) REFERENCES avaliacao(id_avaliacao) ON DELETE CASCADE
-    );
+);
 
 -- 7. Tabela: Temporada
 CREATE TABLE IF NOT EXISTS temporada (
@@ -58,7 +59,7 @@ CREATE TABLE IF NOT EXISTS temporada (
     nome TEXT,
     total_episodios INTEGER DEFAULT 0,
     FOREIGN KEY (id_tmdb_serie) REFERENCES serie(id_tmdb) ON DELETE CASCADE
-    );
+);
 
 -- 8. Tabela: Episódio
 CREATE TABLE IF NOT EXISTS episodio (
@@ -68,4 +69,4 @@ CREATE TABLE IF NOT EXISTS episodio (
     titulo TEXT,
     duracao INTEGER,
     FOREIGN KEY (id_tmdb_temporada) REFERENCES temporada(id_tmdb_temporada) ON DELETE CASCADE
-    );
+);

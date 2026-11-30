@@ -63,20 +63,10 @@ export async function initDatabase() {
         await db.exec('ALTER TABLE temporada ADD COLUMN total_episodios INTEGER DEFAULT 0;');
     }
 
-    await db.exec(`
-        CREATE TABLE IF NOT EXISTS sessao (
-            id_sessao INTEGER PRIMARY KEY AUTOINCREMENT,
-            id_tmdb INTEGER NOT NULL,
-            data DATE NOT NULL,
-            FOREIGN KEY (id_tmdb) REFERENCES conteudo(id_tmdb) ON DELETE CASCADE
-        );
-        CREATE TABLE IF NOT EXISTS sessao_comentario (
-            id_comentario INTEGER PRIMARY KEY AUTOINCREMENT,
-            id_sessao INTEGER NOT NULL,
-            texto_comentario TEXT NOT NULL,
-            FOREIGN KEY (id_sessao) REFERENCES sessao(id_sessao) ON DELETE CASCADE
-        );
-    `);
+    const colunasComentario = await db.all('PRAGMA table_info(avaliacao_comentario);');
+    if (!colunasComentario.some((col) => col.name === 'data_comentario')) {
+        await db.exec("ALTER TABLE avaliacao_comentario ADD COLUMN data_comentario DATE DEFAULT (DATE('now'));");
+    }
 
     dbInstance = db;
     return dbInstance;
@@ -208,8 +198,8 @@ export async function obterEstatisticasDb() {
             c.titulo,
             COUNT(e.id_tmdb_episodio) AS total_episodios
         FROM conteudo c
-                 INNER JOIN temporada t ON t.id_tmdb_serie = c.id_tmdb
-                 INNER JOIN episodio e ON e.id_tmdb_temporada = t.id_tmdb_temporada
+        INNER JOIN temporada t ON t.id_tmdb_serie = c.id_tmdb
+        INNER JOIN episodio e ON e.id_tmdb_temporada = t.id_tmdb_temporada
         GROUP BY c.id_tmdb, c.titulo
         ORDER BY c.titulo ASC
     `);
@@ -267,7 +257,10 @@ export async function obterConteudoPorIdDb(idTmdb) {
 
     const comentariosAvaliacao = conteudo.id_avaliacao
         ? await db.all(
-            'SELECT id_comentario, texto_comentario FROM avaliacao_comentario WHERE id_avaliacao = ?',
+            `SELECT id_comentario, data_comentario, texto_comentario
+             FROM avaliacao_comentario
+             WHERE id_avaliacao = ?
+             ORDER BY data_comentario DESC, id_comentario DESC`,
             [conteudo.id_avaliacao]
         )
         : [];
@@ -330,19 +323,19 @@ export async function existeSerieDb(idTmdb) {
 }
 
 export async function salvarConteudoDb({
-                                           id_tmdb,
-                                           tipo,
-                                           titulo,
-                                           poster_url = null,
-                                           sinopse = '',
-                                           favorito = false,
-                                           status_biblioteca = 'quero_assistir',
-                                           data_lancamento = null,
-                                           duracao = null,
-                                           status_producao = null,
-                                           generos = [],
-                                           temporadas = []
-                                       }) {
+    id_tmdb,
+    tipo,
+    titulo,
+    poster_url = null,
+    sinopse = '',
+    favorito = false,
+    status_biblioteca = 'quero_assistir',
+    data_lancamento = null,
+    duracao = null,
+    status_producao = null,
+    generos = [],
+    temporadas = []
+}) {
     const db = await getDb();
     let transactionStarted = false;
     const statusDb = normalizarStatusParaDb(status_biblioteca) || 'quero_assistir';
@@ -374,8 +367,8 @@ export async function salvarConteudoDb({
                 if (!temp.id_tmdb_temporada && temp.id_tmdb_temporada !== 0) continue;
                 await db.run(
                     `
-                        INSERT OR IGNORE INTO temporada (id_tmdb_temporada, id_tmdb_serie, numero_temporada, nome, total_episodios)
-                  VALUES (?, ?, ?, ?, ?)
+                    INSERT OR IGNORE INTO temporada (id_tmdb_temporada, id_tmdb_serie, numero_temporada, nome, total_episodios)
+                    VALUES (?, ?, ?, ?, ?)
                     `,
                     [
                         temp.id_tmdb_temporada,
@@ -390,7 +383,7 @@ export async function salvarConteudoDb({
                     if (!ep.id_tmdb_episodio) continue;
                     await db.run(
                         `
-                            INSERT OR IGNORE INTO episodio (
+                        INSERT OR IGNORE INTO episodio (
                             id_tmdb_episodio, id_tmdb_temporada, numero_episodio, titulo, duracao
                         )
                         VALUES (?, ?, ?, ?, ?)
@@ -463,7 +456,7 @@ export async function removerConteudoDb(idTmdb) {
     return result.changes > 0;
 }
 
-export async function salvarOuAtualizarAvaliacaoDb(idTmdb, nota, textoComentario) {
+export async function salvarOuAtualizarAvaliacaoDb(idTmdb, nota, textoComentario, dataComentario = null) {
     const db = await getDb();
     let transactionStarted = false;
 
@@ -486,9 +479,10 @@ export async function salvarOuAtualizarAvaliacaoDb(idTmdb, nota, textoComentario
         const idAvaliacao = row.id_avaliacao;
 
         if (typeof textoComentario === 'string' && textoComentario.trim()) {
+            const dataFinal = dataComentario || new Date().toLocaleDateString('en-CA');
             await db.run(
-                'INSERT INTO avaliacao_comentario (id_avaliacao, texto_comentario) VALUES (?, ?)',
-                [idAvaliacao, textoComentario.trim()]
+                'INSERT INTO avaliacao_comentario (id_avaliacao, data_comentario, texto_comentario) VALUES (?, ?, ?)',
+                [idAvaliacao, dataFinal, textoComentario.trim()]
             );
         }
 
@@ -503,9 +497,22 @@ export async function salvarOuAtualizarAvaliacaoDb(idTmdb, nota, textoComentario
     }
 }
 
-export async function removerAvaliacaoPorConteudoDb(idTmdb) {
+export async function removerNotaAvaliacaoDb(idTmdb) {
     const db = await getDb();
-    const result = await db.run('DELETE FROM avaliacao WHERE id_tmdb = ?', [idTmdb]);
+    const aval = await db.get('SELECT id_avaliacao FROM avaliacao WHERE id_tmdb = ?', [idTmdb]);
+    if (!aval) return false;
+
+    const qtdComentarios = await db.get(
+        'SELECT COUNT(*) AS total FROM avaliacao_comentario WHERE id_avaliacao = ?',
+        [aval.id_avaliacao]
+    );
+
+    if ((qtdComentarios?.total || 0) > 0) {
+        await db.run('UPDATE avaliacao SET nota_pessoal = NULL WHERE id_avaliacao = ?', [aval.id_avaliacao]);
+        return true;
+    }
+
+    const result = await db.run('DELETE FROM avaliacao WHERE id_avaliacao = ?', [aval.id_avaliacao]);
     return result.changes > 0;
 }
 
@@ -515,32 +522,31 @@ export async function removerAvaliacaoDb(idAvaliacao) {
     return result.changes > 0;
 }
 
-export async function listarSessoesDb(idTmdb = null) {
+// ---------- Comentários da Avaliação ----------
+
+export async function listarComentariosDb(idTmdb = null) {
     const db = await getDb();
-    const where = idTmdb ? 'WHERE s.id_tmdb = ?' : '';
+    const where = idTmdb ? 'WHERE a.id_tmdb = ?' : '';
     const params = idTmdb ? [idTmdb] : [];
 
-    const sessoes = await db.all(
-        `SELECT s.* FROM sessao s ${where} ORDER BY s.data DESC, s.id_sessao DESC`,
+    return db.all(
+        `
+        SELECT
+            ac.id_comentario,
+            ac.id_avaliacao,
+            ac.data_comentario AS data,
+            ac.texto_comentario AS texto,
+            a.id_tmdb
+        FROM avaliacao_comentario ac
+        INNER JOIN avaliacao a ON a.id_avaliacao = ac.id_avaliacao
+        ${where}
+        ORDER BY ac.data_comentario DESC, ac.id_comentario DESC
+        `,
         params
     );
-
-    const comentariosRows = await db.all('SELECT id_sessao, texto_comentario FROM sessao_comentario ORDER BY id_comentario ASC');
-    const comentariosMap = new Map();
-    for (const c of comentariosRows) {
-        if (!comentariosMap.has(c.id_sessao)) {
-            comentariosMap.set(c.id_sessao, []);
-        }
-        comentariosMap.get(c.id_sessao).push(c.texto_comentario);
-    }
-
-    return sessoes.map((s) => ({
-        ...s,
-        comentarios: comentariosMap.get(s.id_sessao) || []
-    }));
 }
 
-export async function registrarSessaoDb(idTmdb, { data, comentario }) {
+export async function registrarComentarioDb(idTmdb, { data, comentario }) {
     const db = await getDb();
     let transactionStarted = false;
 
@@ -548,22 +554,32 @@ export async function registrarSessaoDb(idTmdb, { data, comentario }) {
         await db.exec('BEGIN TRANSACTION;');
         transactionStarted = true;
 
-        const res = await db.run(
-            'INSERT INTO sessao (id_tmdb, data) VALUES (?, ?)',
-            [idTmdb, data]
+        await db.run(
+            `
+            INSERT INTO avaliacao (id_tmdb, nota_pessoal, data_avaliacao)
+            VALUES (?, NULL, CURRENT_TIMESTAMP)
+            ON CONFLICT(id_tmdb) DO NOTHING
+            `,
+            [idTmdb]
         );
-        const idSessao = res.lastID;
 
-        if (typeof comentario === 'string' && comentario.trim()) {
-            await db.run(
-                'INSERT INTO sessao_comentario (id_sessao, texto_comentario) VALUES (?, ?)',
-                [idSessao, comentario.trim()]
-            );
-        }
+        const row = await db.get('SELECT id_avaliacao FROM avaliacao WHERE id_tmdb = ?', [idTmdb]);
+        const dataFinal = data || new Date().toLocaleDateString('en-CA');
+
+        const res = await db.run(
+            'INSERT INTO avaliacao_comentario (id_avaliacao, data_comentario, texto_comentario) VALUES (?, ?, ?)',
+            [row.id_avaliacao, dataFinal, comentario.trim()]
+        );
 
         await db.exec('COMMIT;');
         transactionStarted = false;
-        return { id_sessao: idSessao, id_tmdb: idTmdb, data, comentarios: comentario?.trim() ? [comentario.trim()] : [] };
+        return {
+            id_comentario: res.lastID,
+            id_avaliacao: row.id_avaliacao,
+            id_tmdb: idTmdb,
+            data: dataFinal,
+            texto: comentario.trim()
+        };
     } catch (error) {
         if (transactionStarted) {
             await db.exec('ROLLBACK;');
@@ -572,18 +588,29 @@ export async function registrarSessaoDb(idTmdb, { data, comentario }) {
     }
 }
 
-export async function adicionarComentarioSessaoDb(idSessao, texto) {
+export async function removerComentarioDb(idComentario) {
     const db = await getDb();
-    const res = await db.run(
-        'INSERT INTO sessao_comentario (id_sessao, texto_comentario) VALUES (?, ?)',
-        [idSessao, texto.trim()]
+    const comentario = await db.get(
+        'SELECT id_avaliacao FROM avaliacao_comentario WHERE id_comentario = ?',
+        [idComentario]
     );
-    return { id_comentario: res.lastID, id_sessao: idSessao, texto_comentario: texto.trim() };
-}
+    if (!comentario) return false;
 
-export async function removerSessaoDb(idSessao) {
-    const db = await getDb();
-    const res = await db.run('DELETE FROM sessao WHERE id_sessao = ?', [idSessao]);
+    const res = await db.run('DELETE FROM avaliacao_comentario WHERE id_comentario = ?', [idComentario]);
+
+    // Se a avaliação ficou sem nota e sem comentários, limpa o registro órfão
+    const aval = await db.get(
+        'SELECT nota_pessoal FROM avaliacao WHERE id_avaliacao = ?',
+        [comentario.id_avaliacao]
+    );
+    const restantes = await db.get(
+        'SELECT COUNT(*) AS total FROM avaliacao_comentario WHERE id_avaliacao = ?',
+        [comentario.id_avaliacao]
+    );
+    if (aval && aval.nota_pessoal === null && (restantes?.total || 0) === 0) {
+        await db.run('DELETE FROM avaliacao WHERE id_avaliacao = ?', [comentario.id_avaliacao]);
+    }
+
     return res.changes > 0;
 }
 
@@ -607,7 +634,7 @@ export async function salvarTemporadaDb(idTmdbSerie, { id_tmdb_temporada, numero
             if (!ep.id_tmdb_episodio) continue;
             await db.run(
                 `
-                    INSERT OR IGNORE INTO episodio (
+                INSERT OR IGNORE INTO episodio (
                     id_tmdb_episodio, id_tmdb_temporada, numero_episodio, titulo, duracao
                 )
                 VALUES (?, ?, ?, ?, ?)
@@ -631,19 +658,4 @@ export async function salvarTemporadaDb(idTmdbSerie, { id_tmdb_temporada, numero
         }
         throw error;
     }
-}
-
-export async function atualizarEpisodioDb(idEpisodio, assistido) {
-    const db = await getDb();
-    const result = await db.run(
-        'UPDATE episodio SET assistido = ? WHERE id_tmdb_episodio = ?',
-        [assistido ? 1 : 0, idEpisodio]
-    );
-
-    if (result.changes === 0) {
-        return null;
-    }
-
-    const episodio = await db.get('SELECT * FROM episodio WHERE id_tmdb_episodio = ?', [idEpisodio]);
-    return { ...episodio, assistido: Boolean(episodio.assistido) };
 }

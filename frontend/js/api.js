@@ -37,8 +37,8 @@ export const api = {
         return request('/biblioteca');
     },
 
-    async listarSessoes() {
-        return request('/biblioteca/sessoes');
+    async listarComentarios() {
+        return request('/biblioteca/comentarios');
     },
 
     // Devolve null se o conteúdo não estiver na biblioteca (404)
@@ -69,14 +69,14 @@ export const api = {
         });
     },
 
-    // As sessões do conteúdo são apagadas junto (cascade no banco)
+    // Os comentários e avaliação do conteúdo são apagados junto (cascade no banco)
     async removerConteudo(id) {
         return request(`/biblioteca/${id}`, {
             method: 'DELETE',
         });
     },
 
-    // nota === null remove a avaliação; qualquer outro valor cria/atualiza
+    // nota === null remove a nota; qualquer outro valor cria/atualiza
     async avaliarConteudo(id, nota) {
         if (nota === null) {
             try {
@@ -84,7 +84,6 @@ export const api = {
                     method: 'DELETE',
                 });
             } catch (error) {
-                // Remover uma nota que não existe não é um erro para a UI
                 if (error.status !== 404) throw error;
             }
         } else {
@@ -94,28 +93,20 @@ export const api = {
             });
         }
 
-        // O backend não devolve o conteúdo; busca de novo para a UI atualizar
         return this.buscarConteudo(id);
     },
 
-    // ---------- Sessões (histórico de visualizações) ----------
+    // ---------- Comentários da Avaliação ----------
 
-    async registrarSessao(id, { data, comentario }) {
-        return request(`/biblioteca/${id}/sessoes`, {
+    async registrarComentario(id, { data, comentario }) {
+        return request(`/biblioteca/${id}/comentarios`, {
             method: 'POST',
             body: JSON.stringify({ data, comentario }),
         });
     },
 
-    async adicionarComentario(idSessao, texto) {
-        return request(`/biblioteca/sessoes/${idSessao}/comentarios`, {
-            method: 'POST',
-            body: JSON.stringify({ comentario: texto }),
-        });
-    },
-
-    async removerSessao(idSessao) {
-        return request(`/biblioteca/sessoes/${idSessao}`, {
+    async removerComentario(idComentario) {
+        return request(`/biblioteca/comentarios/${idComentario}`, {
             method: 'DELETE',
         });
     },
@@ -134,7 +125,6 @@ export const api = {
 
     // ---------- TMDB ----------
 
-    // O backend exige "q"; com busca vazia nem faz a requisição
     async buscarTmdb(q, tipo) {
         if (!q || !q.trim()) return { results: [] };
 
@@ -142,7 +132,6 @@ export const api = {
         return request(`/tmdb/buscar?${params.toString()}`);
     },
 
-    // tipo: 'filme' ou 'serie'
     async detalhes(tipo, id) {
         return request(`/tmdb/${tipo}/${id}`);
     },

@@ -23,14 +23,15 @@ function fmtDuracao(min) {
     return min >= 60 ? `${Math.floor(min / 60)}h ${min % 60}min` : `${min} min`;
 }
 
-const SESSOES_INICIAIS = 2;
-const SESSOES_POR_CLIQUE = 3;
+const COMENTARIOS_INICIAIS = 2;
+const COMENTARIOS_POR_CLIQUE = 3;
 
 export function anos(c) {
     return c.data_lancamento ? c.data_lancamento.slice(0, 4) : '–';
 }
 
 export function fmtData(iso) {
+    if (!iso) return '';
     return new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', {
         day: '2-digit',
         month: 'short',
@@ -46,7 +47,6 @@ function posterStyle(c) {
 export function cardHTML(c) {
     const [label, cls] = STATUS[c.status_biblioteca];
     return `
-    
     <article class="card" data-href="#detalhe/${c.id_tmdb}">
       <div class="poster" style="${posterStyle(c)}">
         ${c.poster_url ? '' : `<div class="poster-fallback">${esc(c.titulo)}</div>`}
@@ -55,7 +55,7 @@ export function cardHTML(c) {
         </button>
         <div class="poster-meta">
           <span class="badge ${cls}">${label}</span>
-          ${c.nota_pessoal ? `<span class="nota">★ ${c.nota_pessoal}</span>` : ''}
+          ${c.nota_pessoal != null ? `<span class="nota">★ ${c.nota_pessoal}</span>` : ''}
         </div>
       </div>
       <h3>${esc(c.titulo)}</h3>
@@ -91,13 +91,13 @@ export function statHTML(tipo, valor, rotulo) {
     </div>`;
 }
 
-export function sessaoHTML(s, c) {
+export function comentarioDashboardHTML(com, c) {
     return `
     <div class="sessao" data-href="#detalhe/${c.id_tmdb}">
       <div class="sessao-thumb" style="${posterStyle(c)}"></div>
       <div class="sessao-info">
         <h3>${esc(c.titulo)}</h3>
-        <p>${fmtData(s.data)}${s.comentarios?.[0] ? ` · “${esc(s.comentarios[0])}”` : ''}</p>
+        <p>${fmtData(com.data)}${com.texto ? ` · “${esc(com.texto)}”` : ''}</p>
       </div>
       ${c.nota_pessoal != null ? `<span class="nota">★ ${c.nota_pessoal}</span>` : ''}
     </div>`;
@@ -187,7 +187,7 @@ export function linhaHTML(c) {
         <p>${c.tipo === 'filme' ? 'Filme' : 'Série'} · ${anos(c)}</p>
       </div>
       <span class="badge ${cls}">${label}</span>
-      ${c.nota_pessoal ? `<span class="nota">★ ${c.nota_pessoal}</span>` : ''}
+      ${c.nota_pessoal != null ? `<span class="nota">★ ${c.nota_pessoal}</span>` : ''}
       <button type="button" class="btn-texto ${c.favorito ? 'on' : ''}" data-fav="${c.id_tmdb}" aria-label="Favoritar ${esc(c.titulo)}">
         ${c.favorito ? '♥' : '♡'}
       </button>
@@ -217,11 +217,11 @@ export function filaHTML(c) {
     </div>`;
 }
 
-export function reassistidosHTML(lista) {
+export function maisComentadosHTML(lista) {
     if (!lista.length) return '';
     return `
     <div class="section-head">
-      <h2><span class="icone-secao">⇄</span>Mais reassistidos</h2>
+      <h2><span class="icone-secao">⇄</span>Mais comentados</h2>
     </div>
     <div class="reassistidos">
       ${lista.map(({ conteudo: c, vezes }, i) => `
@@ -231,57 +231,55 @@ export function reassistidosHTML(lista) {
             <span class="badge badge-rank">#${i + 1}</span>
           </div>
           <h3>${esc(c.titulo)}</h3>
-          <p>${vezes} vezes</p>
+          <p>${vezes} ${vezes === 1 ? 'comentário' : 'comentários'}</p>
         </article>`).join('')}
     </div>`;
 }
 
-export function sessaoHistoricoHTML(s, c) {
+export function comentarioHistoricoHTML(com, c) {
     return `
-    <div class="sessao hist-item">
+    <div class="sessao hist-item" data-href="#detalhe/${c.id_tmdb}">
       <div class="sessao-thumb" style="${posterStyle(c)}"></div>
       <div class="sessao-info">
         <h3>${esc(c.titulo)}</h3>
-        <p>${fmtData(s.data)}</p>
-        ${(s.comentarios || []).map(t => `<p>“${esc(t)}”</p>`).join('')}
+        <p>${fmtData(com.data)}</p>
+        <p>“${esc(com.texto)}”</p>
       </div>
       ${c.nota_pessoal != null ? `<span class="nota">★ ${c.nota_pessoal}</span>` : ''}
-      <button type="button" class="btn-texto" data-remover-sessao="${s.id_sessao}" aria-label="Excluir sessão">×</button>
+      <button type="button" class="btn-texto" data-remover-comentario="${com.id_comentario}" aria-label="Excluir comentário">×</button>
     </div>`;
 }
 
-
-export function mesesHTML(sessoes, conteudos) {
+export function mesesHTML(comentarios, conteudos) {
     const grupos = [];
 
-    for (const s of sessoes) {
-        const mes = new Date(s.data + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    for (const com of comentarios) {
+        const mes = new Date(com.data + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
         let grupo = grupos.find(g => g.mes === mes);
         if (!grupo) {
             grupo = { mes, itens: [] };
             grupos.push(grupo);
         }
-        grupo.itens.push(s);
+        grupo.itens.push(com);
     }
 
     return grupos.map(g => `
       <h3 class="mes">${g.mes}</h3>
       <div class="mes-grupo">
-        ${g.itens.map(s => sessaoHistoricoHTML(s, conteudos.find(c => c.id_tmdb === s.id_tmdb))).join('')}
+        ${g.itens.map(com => comentarioHistoricoHTML(com, conteudos.find(c => c.id_tmdb === com.id_tmdb))).join('')}
       </div>`).join('');
 }
 
-function sessaoDetalheHTML(s, oculta = false) {
+function comentarioDetalheHTML(com, oculta = false) {
     return `
     <div class="sessao sessao-det" ${oculta ? 'hidden' : ''}>
       <div class="sessao-det-topo">
-        <strong>${fmtData(s.data)}</strong>
+        <strong>${fmtData(com.data)}</strong>
         <span class="sessao-det-acoes">
-          <button type="button" class="btn-texto" data-comentar="${s.id_sessao}">+ Comentar</button>
-          <button type="button" class="btn-texto" data-remover-sessao="${s.id_sessao}" aria-label="Excluir sessão">×</button>
+          <button type="button" class="btn-texto" data-remover-comentario="${com.id_comentario}" aria-label="Excluir comentário">×</button>
         </span>
       </div>
-      ${(s.comentarios || []).map(t => `<p class="comentario">“${esc(t)}”</p>`).join('')}
+      <p class="comentario">“${esc(com.texto)}”</p>
     </div>`;
 }
 
@@ -311,12 +309,12 @@ export function episodiosHTML(lista) {
     </div>`).join('') || '<p class="painel-sub">Nenhum episódio disponível.</p>';
 }
 
-export function detalheHTML(c, sessoes) {
+export function detalheHTML(c, comentarios) {
     const ano = anos(c);
     const meta = (c.tipo === 'filme'
             ? [ano !== '–' ? ano : null, fmtDuracao(c.duracao)]
             : [
-                ano !== '–' ? `${ano}–` : null,
+                ano !== '–' ? ano : null,
                 PRODUCAO[c.status_producao] || c.status_producao,
                 c.temporadas?.length ? `${c.temporadas.length} ${c.temporadas.length === 1 ? 'temporada' : 'temporadas'}` : null,
             ]
@@ -347,7 +345,7 @@ export function detalheHTML(c, sessoes) {
 
         <div class="detalhe-acoes">
           <select data-estado-select="${c.id_tmdb}" aria-label="Estado">${opcoes}</select>
-          <button type="button" class="btn btn-pequeno btn-degrade" data-registrar="${c.id_tmdb}">Registrar assistência</button>
+          <button type="button" class="btn btn-pequeno btn-degrade" data-comentar-conteudo="${c.id_tmdb}">Adicionar comentário</button>
           <button type="button" class="btn-texto btn-perigo" data-excluir="${c.id_tmdb}" aria-label="Excluir da biblioteca">×</button>
         </div>
       </div>
@@ -372,14 +370,14 @@ export function detalheHTML(c, sessoes) {
       </section>
 
       <section class="painel">
-        <h2 class="painel-titulo">Minhas sessões</h2>
-        <p class="painel-sub">Assistido ${sessoes.length} ${sessoes.length === 1 ? 'vez' : 'vezes'}.</p>
-        ${sessoes.length
-        ? `<div class="lista">${sessoes.map((s, i) => sessaoDetalheHTML(s, i >= SESSOES_INICIAIS)).join('')}</div>
-               ${sessoes.length > SESSOES_INICIAIS
-            ? `<button type="button" class="btn-texto ver-mais" data-ver-mais data-passo="${SESSOES_POR_CLIQUE}">Ver mais (${sessoes.length - SESSOES_INICIAIS})</button>`
+        <h2 class="painel-titulo">Meus comentários</h2>
+        <p class="painel-sub">${comentarios.length} ${comentarios.length === 1 ? 'comentário registrado' : 'comentários registrados'}.</p>
+        ${comentarios.length
+        ? `<div class="lista">${comentarios.map((com, i) => comentarioDetalheHTML(com, i >= COMENTARIOS_INICIAIS)).join('')}</div>
+               ${comentarios.length > COMENTARIOS_INICIAIS
+            ? `<button type="button" class="btn-texto ver-mais" data-ver-mais data-passo="${COMENTARIOS_POR_CLIQUE}">Ver mais (${comentarios.length - COMENTARIOS_INICIAIS})</button>`
             : ''}`
-        : '<p class="painel-sub">Nenhuma sessão registrada ainda.</p>'}
+        : '<p class="painel-sub">Nenhum comentário registrado ainda.</p>'}
       </section>
     </div>
 

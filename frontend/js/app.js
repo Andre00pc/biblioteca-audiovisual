@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { cardHTML, statHTML, sessaoHTML, resultadoHTML, escolhidoHTML, filtrosHTML, linhaHTML, filaHTML, reassistidosHTML, mesesHTML, detalheHTML, episodiosHTML, vazio } from './ui.js';
+import { cardHTML, statHTML, comentarioDashboardHTML, resultadoHTML, escolhidoHTML, filtrosHTML, linhaHTML, filaHTML, maisComentadosHTML, mesesHTML, detalheHTML, episodiosHTML, vazio } from './ui.js';
 const main = document.getElementById('main-content');
 let redesenhar = null;
 
@@ -45,8 +45,8 @@ async function iniciarDetalhe(id) {
         return;
     }
 
-    const sessoes = (await api.listarSessoes()).filter(s => s.id_tmdb === conteudo.id_tmdb);
-    alvo.innerHTML = detalheHTML(conteudo, sessoes);
+    const comentarios = (await api.listarComentarios()).filter(com => com.id_tmdb === conteudo.id_tmdb);
+    alvo.innerHTML = detalheHTML(conteudo, comentarios);
 }
 
 const semAcento = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -132,31 +132,31 @@ async function iniciarLista(tipoFixo, somenteFavoritos = false) {
 }
 
 async function iniciarHistorico() {
-    const [cs, ss] = await Promise.all([api.listarConteudos(), api.listarSessoes()]);
+    const [cs, coms] = await Promise.all([api.listarConteudos(), api.listarComentarios()]);
 
-    const sessoes = ss.filter(s => cs.some(c => c.id_tmdb === s.id_tmdb));
+    const comentarios = coms.filter(com => cs.some(c => c.id_tmdb === com.id_tmdb));
     const contagem = {};
-    sessoes.forEach(s => {
-        contagem[s.id_tmdb] = (contagem[s.id_tmdb] || 0) + 1;
+    comentarios.forEach(com => {
+        contagem[com.id_tmdb] = (contagem[com.id_tmdb] || 0) + 1;
     });
 
-    const reassistidos = Object.entries(contagem)
+    const maisComentados = Object.entries(contagem)
         .filter(([, vezes]) => vezes >= 2)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 5)
         .map(([id, vezes]) => ({ conteudo: cs.find(c => c.id_tmdb === Number(id)), vezes }));
 
-    main.querySelector('#reassistidos').innerHTML = reassistidosHTML(reassistidos);
-    main.querySelector('#sessoes').innerHTML = sessoes.length
-        ? mesesHTML(sessoes, cs)
-        : vazio('Nenhuma sessão registrada.');
+    main.querySelector('#mais-comentados').innerHTML = maisComentadosHTML(maisComentados);
+    main.querySelector('#comentarios').innerHTML = comentarios.length
+        ? mesesHTML(comentarios, cs)
+        : vazio('Nenhum comentário registrado.');
 }
 
 async function iniciarDashboard() {
-    const [cs, ss] = await Promise.all([api.listarConteudos(), api.listarSessoes()]);
+    const [cs, coms] = await Promise.all([api.listarConteudos(), api.listarComentarios()]);
 
     const q = f => cs.filter(f).length;
-    const notas = cs.map(c => c.nota_pessoal).filter(Boolean);
+    const notas = cs.map(c => c.nota_pessoal).filter(n => n != null);
     const media = notas.length
         ? (notas.reduce((a, b) => a + b, 0) / notas.length).toFixed(1).replace('.0', '')
         : '–';
@@ -167,7 +167,7 @@ async function iniciarDashboard() {
         h < 12 ? 'Bom dia!' : h < 18 ? 'Boa tarde!' : 'Boa noite!';
 
     main.querySelector('#resumo').textContent =
-        `Você já registrou ${ss.length} sessões e tem ${fila} títulos esperando na fila.`;
+        `Você já registrou ${coms.length} ${coms.length === 1 ? 'comentário' : 'comentários'} e tem ${fila} ${fila === 1 ? 'título esperando' : 'títulos esperando'} na fila.`;
 
     main.querySelector('#stats').innerHTML = [
         statHTML('colecao', cs.length, `${q(c => c.tipo === 'filme')} filmes · ${q(c => c.tipo === 'serie')} séries`),
@@ -190,8 +190,8 @@ async function iniciarDashboard() {
         lista(c => c.status_biblioteca === 'Assistir Depois', 'Sua fila está vazia.');
 
     main.querySelector('#ultimas').innerHTML =
-        ss.slice(0, 4).map(s => sessaoHTML(s, cs.find(c => c.id_tmdb === s.id_tmdb))).join('')
-        || vazio('Nenhuma sessão registrada.');
+        coms.slice(0, 4).map(com => comentarioDashboardHTML(com, cs.find(c => c.id_tmdb === com.id_tmdb))).join('')
+        || vazio('Nenhum comentário registrado.');
 }
 
 main.addEventListener('click', async e => {
@@ -213,9 +213,9 @@ main.addEventListener('click', async e => {
 });
 
 main.addEventListener('click', async e => {
-    const btn = e.target.closest('[data-remover-sessao]');
+    const btn = e.target.closest('[data-remover-comentario]');
     if (!btn) return;
-    await api.removerSessao(Number(btn.dataset.removerSessao));
+    await api.removerComentario(Number(btn.dataset.removerComentario));
     navegar();
 });
 
@@ -224,9 +224,10 @@ main.addEventListener('click', async e => {
         history.back();
         return;
     }
-    const registrar = e.target.closest('[data-registrar]');
-    if (registrar) {
-        abrirModalSessao(Number(registrar.dataset.registrar));
+
+    const comentarConteudo = e.target.closest('[data-comentar-conteudo]');
+    if (comentarConteudo) {
+        abrirModalComentario(Number(comentarConteudo.dataset.comentarConteudo));
         return;
     }
 
@@ -240,12 +241,6 @@ main.addEventListener('click', async e => {
     if (removerNota) {
         await api.avaliarConteudo(Number(removerNota.dataset.removerNota), null);
         navegar();
-        return;
-    }
-
-    const comentar = e.target.closest('[data-comentar]');
-    if (comentar) {
-        abrirModalComentario(Number(comentar.dataset.comentar));
         return;
     }
 
@@ -269,6 +264,7 @@ main.addEventListener('click', async e => {
         location.hash = '#colecao';
         return;
     }
+
     const cab = e.target.closest('[data-temporada]');
     if (cab) {
         const area = cab.nextElementSibling;
@@ -290,6 +286,7 @@ main.addEventListener('click', async e => {
         }
         return;
     }
+
     const alvo = e.target.closest('[data-href]');
     if (alvo && !e.target.closest('button')) {
         location.hash = alvo.dataset.href;
@@ -427,27 +424,30 @@ document.querySelectorAll('dialog').forEach(d => {
     });
 });
 
-const modalSessao = document.getElementById('modal-sessao');
-const formSessao = document.getElementById('form-sessao');
-let conteudoSessao = null;
+const modalComentario = document.getElementById('modal-comentario');
+const formComentario = document.getElementById('form-comentario');
+let conteudoComentario = null;
 
-async function abrirModalSessao(id) {
-    conteudoSessao = await api.buscarConteudo(id);
-    formSessao.reset();
-    document.getElementById('sessao-data').value = new Date().toLocaleDateString('en-CA');
-    document.getElementById('sessao-sub').textContent =
-        `Quando você assistiu ${conteudoSessao.titulo}? Se quiser, deixe um comentário desta vez.`;
-    modalSessao.showModal();
+async function abrirModalComentario(id) {
+    conteudoComentario = await api.buscarConteudo(id);
+    formComentario.reset();
+    document.getElementById('comentario-data').value = new Date().toLocaleDateString('en-CA');
+    document.getElementById('comentario-sub').textContent =
+        `Registre suas impressões sobre ${conteudoComentario.titulo}.`;
+    modalComentario.showModal();
 }
 
-formSessao.addEventListener('submit', async e => {
+formComentario.addEventListener('submit', async e => {
     e.preventDefault();
-    const dados = new FormData(formSessao);
-    await api.registrarSessao(conteudoSessao.id_tmdb, {
+    const dados = new FormData(formComentario);
+    const texto = dados.get('comentario').trim();
+    if (!texto) return;
+
+    await api.registrarComentario(conteudoComentario.id_tmdb, {
         data: dados.get('data'),
-        comentario: dados.get('comentario').trim(),
+        comentario: texto,
     });
-    modalSessao.close();
+    modalComentario.close();
     navegar();
 });
 
@@ -487,25 +487,6 @@ formAvaliacao.addEventListener('submit', async e => {
     if (notaAvaliacao === null) return;
     await api.avaliarConteudo(conteudoAvaliacao.id_tmdb, notaAvaliacao);
     modalAvaliacao.close();
-    navegar();
-});
-
-const modalComentario = document.getElementById('modal-comentario');
-const formComentario = document.getElementById('form-comentario');
-let sessaoComentario = null;
-
-function abrirModalComentario(idSessao) {
-    sessaoComentario = idSessao;
-    formComentario.reset();
-    modalComentario.showModal();
-}
-
-formComentario.addEventListener('submit', async e => {
-    e.preventDefault();
-    const texto = new FormData(formComentario).get('comentario').trim();
-    if (!texto) return;
-    await api.adicionarComentario(sessaoComentario, texto);
-    modalComentario.close();
     navegar();
 });
 
