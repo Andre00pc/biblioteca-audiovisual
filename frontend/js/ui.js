@@ -1,3 +1,5 @@
+const ICONE_LIXEIRA = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>`;
+
 const esc = s => String(s ?? '').replace(/[&<>"]/g, m => ({
     '&': '&amp;',
     '<': '&lt;',
@@ -212,7 +214,7 @@ export function filaHTML(c) {
       <div class="fila-acoes">
         <button type="button" class="btn btn-pequeno btn-escuro" data-id="${c.id_tmdb}" data-mudar-estado="Assistindo">▷ Assistindo</button>
         <button type="button" class="btn btn-pequeno" data-id="${c.id_tmdb}" data-mudar-estado="Concluído">✓ Assistido</button>
-        <button type="button" class="btn-texto" data-remover="${c.id_tmdb}" aria-label="Remover ${esc(c.titulo)}">×</button>
+        <button type="button" class="btn-texto btn-lixeira" data-remover="${c.id_tmdb}" aria-label="Remover ${esc(c.titulo)}">${ICONE_LIXEIRA}</button>
       </div>
     </div>`;
 }
@@ -246,7 +248,7 @@ export function comentarioHistoricoHTML(com, c) {
         <p>“${esc(com.texto)}”</p>
       </div>
       ${c.nota_pessoal != null ? `<span class="nota">★ ${c.nota_pessoal}</span>` : ''}
-      <button type="button" class="btn-texto" data-remover-comentario="${com.id_comentario}" aria-label="Excluir comentário">×</button>
+      <button type="button" class="btn-texto btn-lixeira" data-remover-comentario="${com.id_comentario}" aria-label="Excluir comentário">${ICONE_LIXEIRA}</button>
     </div>`;
 }
 
@@ -276,7 +278,7 @@ function comentarioDetalheHTML(com, oculta = false) {
       <div class="sessao-det-topo">
         <strong>${fmtData(com.data)}</strong>
         <span class="sessao-det-acoes">
-          <button type="button" class="btn-texto" data-remover-comentario="${com.id_comentario}" aria-label="Excluir comentário">×</button>
+          <button type="button" class="btn-texto btn-lixeira" data-remover-comentario="${com.id_comentario}" aria-label="Excluir comentário">${ICONE_LIXEIRA}</button>
         </span>
       </div>
       <p class="comentario">“${esc(com.texto)}”</p>
@@ -345,8 +347,7 @@ export function detalheHTML(c, comentarios) {
 
         <div class="detalhe-acoes">
           <select data-estado-select="${c.id_tmdb}" aria-label="Estado">${opcoes}</select>
-          <button type="button" class="btn btn-pequeno btn-degrade" data-comentar-conteudo="${c.id_tmdb}">Adicionar comentário</button>
-          <button type="button" class="btn-texto btn-perigo" data-excluir="${c.id_tmdb}" aria-label="Excluir da biblioteca">×</button>
+          <button type="button" class="btn-texto btn-lixeira btn-perigo" data-excluir="${c.id_tmdb}" aria-label="Excluir da biblioteca">${ICONE_LIXEIRA}</button>
         </div>
       </div>
     </section>
@@ -358,7 +359,7 @@ export function detalheHTML(c, comentarios) {
           ${c.nota_pessoal != null ? `
             <span class="sessao-det-acoes">
               <button type="button" class="btn-texto btn-pequeno" data-avaliar="${c.id_tmdb}">Editar</button>
-              <button type="button" class="btn-texto btn-pequeno btn-perigo" data-remover-nota="${c.id_tmdb}" aria-label="Remover avaliação">×</button>
+              <button type="button" class="btn-texto btn-lixeira btn-pequeno btn-perigo" data-remover-nota="${c.id_tmdb}" aria-label="Remover avaliação">${ICONE_LIXEIRA}</button>
             </span>` : ''}
         </div>
         ${c.nota_pessoal != null
@@ -370,7 +371,10 @@ export function detalheHTML(c, comentarios) {
       </section>
 
       <section class="painel">
-        <h2 class="painel-titulo">Meus comentários</h2>
+        <div class="section-head">
+          <h2>Meus comentários</h2>
+          <button type="button" class="btn btn-pequeno btn-degrade" data-comentar-conteudo="${c.id_tmdb}">+ Adicionar comentário</button>
+        </div>
         <p class="painel-sub">${comentarios.length} ${comentarios.length === 1 ? 'comentário registrado' : 'comentários registrados'}.</p>
         ${comentarios.length
         ? `<div class="lista">${comentarios.map((com, i) => comentarioDetalheHTML(com, i >= COMENTARIOS_INICIAIS)).join('')}</div>

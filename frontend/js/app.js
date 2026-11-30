@@ -1,5 +1,6 @@
 import { api } from './api.js';
 import { cardHTML, statHTML, comentarioDashboardHTML, resultadoHTML, escolhidoHTML, filtrosHTML, linhaHTML, filaHTML, maisComentadosHTML, mesesHTML, detalheHTML, episodiosHTML, vazio } from './ui.js';
+
 const main = document.getElementById('main-content');
 let redesenhar = null;
 
@@ -13,6 +14,25 @@ const ROTAS = {
     'favoritos':       { view: 'favoritos',       init: () => iniciarLista('todos', true) },
     'detalhe':         { view: 'detalhe',         init: iniciarDetalhe },
 };
+
+const modalConfirmacao = document.getElementById('modal-confirmacao');
+const formConfirmacao = document.getElementById('form-confirmacao');
+let acaoConfirmada = null;
+
+function confirmarExclusao(titulo, mensagem, onConfirmar) {
+    document.getElementById('confirmacao-titulo').textContent = titulo;
+    document.getElementById('confirmacao-mensagem').textContent = mensagem;
+    acaoConfirmada = onConfirmar;
+    modalConfirmacao.showModal();
+}
+
+formConfirmacao.addEventListener('submit', async e => {
+    e.preventDefault();
+    const fn = acaoConfirmada;
+    acaoConfirmada = null;
+    modalConfirmacao.close();
+    if (fn) await fn();
+});
 
 async function navegar() {
     redesenhar = null;
@@ -196,30 +216,45 @@ async function iniciarDashboard() {
 
 main.addEventListener('click', async e => {
     const mudar = e.target.closest('[data-mudar-estado]');
+    if (mudar) {
+        await api.mudarEstado(Number(mudar.dataset.id), mudar.dataset.mudarEstado);
+        navegar();
+        return;
+    }
+
     const remover = e.target.closest('[data-remover]');
-    if (!mudar && !remover) return;
+    if (remover) {
+        confirmarExclusao(
+            'Remover da fila?',
+            'Deseja realmente remover este título da sua biblioteca?',
+            async () => {
+                await api.removerConteudo(Number(remover.dataset.remover));
+                navegar();
+            }
+        );
+        return;
+    }
 
-    if (mudar) await api.mudarEstado(Number(mudar.dataset.id), mudar.dataset.mudarEstado);
-    if (remover) await api.removerConteudo(Number(remover.dataset.remover));
+    const fav = e.target.closest('[data-fav]');
+    if (fav) {
+        await api.alternarFavorito(Number(fav.dataset.fav));
+        if (redesenhar) redesenhar(); else navegar();
+        return;
+    }
 
-    navegar();
-});
+    const removerComentario = e.target.closest('[data-remover-comentario]');
+    if (removerComentario) {
+        confirmarExclusao(
+            'Excluir comentário?',
+            'Tem certeza que deseja excluir este comentário? Essa ação não pode ser desfeita.',
+            async () => {
+                await api.removerComentario(Number(removerComentario.dataset.removerComentario));
+                navegar();
+            }
+        );
+        return;
+    }
 
-main.addEventListener('click', async e => {
-    const btn = e.target.closest('[data-fav]');
-    if (!btn) return;
-    await api.alternarFavorito(Number(btn.dataset.fav));
-    if (redesenhar) redesenhar(); else navegar();
-});
-
-main.addEventListener('click', async e => {
-    const btn = e.target.closest('[data-remover-comentario]');
-    if (!btn) return;
-    await api.removerComentario(Number(btn.dataset.removerComentario));
-    navegar();
-});
-
-main.addEventListener('click', async e => {
     if (e.target.closest('[data-voltar]')) {
         history.back();
         return;
@@ -239,8 +274,14 @@ main.addEventListener('click', async e => {
 
     const removerNota = e.target.closest('[data-remover-nota]');
     if (removerNota) {
-        await api.avaliarConteudo(Number(removerNota.dataset.removerNota), null);
-        navegar();
+        confirmarExclusao(
+            'Remover avaliação?',
+            'Tem certeza que deseja apagar a sua nota para este título?',
+            async () => {
+                await api.avaliarConteudo(Number(removerNota.dataset.removerNota), null);
+                navegar();
+            }
+        );
         return;
     }
 
@@ -260,8 +301,14 @@ main.addEventListener('click', async e => {
 
     const excluir = e.target.closest('[data-excluir]');
     if (excluir) {
-        await api.removerConteudo(Number(excluir.dataset.excluir));
-        location.hash = '#colecao';
+        confirmarExclusao(
+            'Excluir da biblioteca?',
+            'Tem certeza que deseja remover este título, sua nota e todos os comentários vinculados?',
+            async () => {
+                await api.removerConteudo(Number(excluir.dataset.excluir));
+                location.hash = '#colecao';
+            }
+        );
         return;
     }
 

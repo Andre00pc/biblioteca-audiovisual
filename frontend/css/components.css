@@ -1026,3 +1026,33 @@
 .sessao-det:hover {
     border-color: var(--violeta);
 }
+
+.btn-lixeira {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.42rem;
+    border-radius: 0.5rem;
+    color: var(--muted, #94a3b8);
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.btn-lixeira:hover {
+    color: #f87171;
+    background-color: rgba(248, 113, 113, 0.12);
+}
+
+.btn-lixeira svg {
+    display: block;
+    pointer-events: none;
+}
+
+.btn-confirmar-exclusao {
+    background: #dc2626 !important;
+    color: #ffffff !important;
+    border-color: #dc2626 !important;
+}
+
+.btn-confirmar-exclusao:hover {
+    background: #b91c1c !important;
+}

@@ -161,6 +161,23 @@
     </form>
 </dialog>
 
+
+<dialog id="modal-confirmacao" class="modal">
+    <form id="form-confirmacao" class="modal-form">
+        <header class="modal-topo">
+            <div>
+                <h2 id="confirmacao-titulo">Confirmar exclusão</h2>
+                <p id="confirmacao-mensagem">Tem certeza que deseja excluir este item? Essa ação não pode ser desfeita.</p>
+            </div>
+            <button type="button" class="modal-fechar" data-fechar aria-label="Fechar">×</button>
+        </header>
+        <footer class="modal-rodape">
+            <button type="button" class="btn-texto" data-fechar>Cancelar</button>
+            <button type="submit" class="btn btn-confirmar-exclusao">Excluir</button>
+        </footer>
+    </form>
+</dialog>
+
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
