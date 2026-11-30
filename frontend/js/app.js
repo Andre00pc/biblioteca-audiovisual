@@ -170,11 +170,11 @@ async function iniciarDashboard() {
         `Você já registrou ${ss.length} sessões e tem ${fila} títulos esperando na fila.`;
 
     main.querySelector('#stats').innerHTML = [
-        statHTML('▤', '#a78bfa', cs.length, `${q(c => c.tipo === 'filme')} filmes · ${q(c => c.tipo === 'serie')} séries`),
-        statHTML('👁', '#34d399', q(c => c.status_biblioteca === 'Concluído'), 'Assistidos'),
-        statHTML('◷', '#38bdf8', fila, 'Quero assistir'),
-        statHTML('♡', '#f43f5e', q(c => c.favorito), 'Favoritos'),
-        statHTML('☆', '#fbbf24', media, 'Nota média'),
+        statHTML('colecao', cs.length, `${q(c => c.tipo === 'filme')} filmes · ${q(c => c.tipo === 'serie')} séries`),
+        statHTML('assistidos', q(c => c.status_biblioteca === 'Concluído'), 'Assistidos'),
+        statHTML('fila', fila, 'Quero assistir'),
+        statHTML('favoritos', q(c => c.favorito), 'Favoritos'),
+        statHTML('nota', media, 'Nota média'),
     ].join('');
 
     const lista = (f, msg) => cs.filter(f).slice(0, 5).map(cardHTML).join('') || vazio(msg);
@@ -282,6 +282,8 @@ main.addEventListener('click', async e => {
                 const t = await api.temporada(Number(cab.dataset.serie), Number(cab.dataset.temporada));
                 area.innerHTML = episodiosHTML(t.episodios);
                 area.dataset.carregado = '1';
+                const qtd = t.episodios.length;
+                cab.querySelector('span').textContent = `${qtd} ${qtd === 1 ? 'episódio' : 'episódios'}`;
             } catch (erro) {
                 area.innerHTML = vazio(erro.message);
             }

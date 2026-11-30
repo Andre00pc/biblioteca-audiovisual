@@ -63,10 +63,29 @@ export function cardHTML(c) {
     </article>`;
 }
 
-export function statHTML(icone, cor, valor, rotulo) {
+const STAT_ICONES = {
+    colecao: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 15h18"/>',
+    assistidos: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',
+    fila: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    favoritos: '<path d="M12 20.5s-7-4.5-9-8.5A5.2 5.2 0 0 1 12 6.5 5.2 5.2 0 0 1 21 12c-2 4-9 8.5-9 8.5Z"/>',
+    nota: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z"/>',
+};
+
+export function statHTML(tipo, valor, rotulo) {
+    const idGrad = `grad-${tipo}`;
     return `
-    <div class="stat" style="--c:${cor}">
-      <div class="stat-icon">${icone}</div>
+    <div class="stat">
+      <div class="stat-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="url(#${idGrad})" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <defs>
+            <linearGradient id="${idGrad}" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#c4b5fd"/>
+              <stop offset="100%" stop-color="#60a5fa"/>
+            </linearGradient>
+          </defs>
+          ${STAT_ICONES[tipo] || ''}
+        </svg>
+      </div>
       <strong>${valor}</strong>
       <span>${rotulo}</span>
     </div>`;
@@ -293,10 +312,11 @@ export function episodiosHTML(lista) {
 }
 
 export function detalheHTML(c, sessoes) {
+    const ano = anos(c);
     const meta = (c.tipo === 'filme'
-            ? [anos(c), fmtDuracao(c.duracao)]
+            ? [ano !== '–' ? ano : null, fmtDuracao(c.duracao)]
             : [
-                `${anos(c)}–`,
+                ano !== '–' ? `${ano}–` : null,
                 PRODUCAO[c.status_producao] || c.status_producao,
                 c.temporadas?.length ? `${c.temporadas.length} ${c.temporadas.length === 1 ? 'temporada' : 'temporadas'}` : null,
             ]

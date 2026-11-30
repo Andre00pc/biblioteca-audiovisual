@@ -53,6 +53,16 @@ export async function initDatabase() {
     const initSql = await fs.readFile(INIT_SQL_PATH, 'utf-8');
     await db.exec(initSql);
 
+    const colunasSerie = await db.all('PRAGMA table_info(serie);');
+    if (!colunasSerie.some((col) => col.name === 'data_primeiro_episodio')) {
+        await db.exec('ALTER TABLE serie ADD COLUMN data_primeiro_episodio DATE;');
+    }
+
+    const colunasTemporada = await db.all('PRAGMA table_info(temporada);');
+    if (!colunasTemporada.some((col) => col.name === 'total_episodios')) {
+        await db.exec('ALTER TABLE temporada ADD COLUMN total_episodios INTEGER DEFAULT 0;');
+    }
+
     await db.exec(`
         CREATE TABLE IF NOT EXISTS sessao (
             id_sessao INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -115,7 +125,7 @@ export async function listarConteudosDb({ tipo, status, favorito, q } = {}) {
         SELECT
             c.rowid AS adicionado,
             c.*,
-            f.data_lancamento,
+            COALESCE(f.data_lancamento, s.data_primeiro_episodio) AS data_lancamento,
             f.duracao,
             s.status_producao,
             a.nota_pessoal
@@ -174,7 +184,6 @@ export async function obterEstatisticasDb() {
             COUNT(*) AS episodios_assistidos,
             COALESCE(SUM(duracao), 0) AS minutos
         FROM episodio
-        WHERE assistido = 1
     `);
 
     const mediaNotas = await db.get(`
@@ -197,11 +206,10 @@ export async function obterEstatisticasDb() {
         SELECT
             c.id_tmdb,
             c.titulo,
-            COUNT(e.id_tmdb_episodio) AS total_episodios,
-            SUM(CASE WHEN e.assistido = 1 THEN 1 ELSE 0 END) AS episodios_assistidos
+            COUNT(e.id_tmdb_episodio) AS total_episodios
         FROM conteudo c
-        INNER JOIN temporada t ON t.id_tmdb_serie = c.id_tmdb
-        INNER JOIN episodio e ON e.id_tmdb_temporada = t.id_tmdb_temporada
+                 INNER JOIN temporada t ON t.id_tmdb_serie = c.id_tmdb
+                 INNER JOIN episodio e ON e.id_tmdb_temporada = t.id_tmdb_temporada
         GROUP BY c.id_tmdb, c.titulo
         ORDER BY c.titulo ASC
     `);
@@ -233,7 +241,7 @@ export async function obterConteudoPorIdDb(idTmdb) {
         SELECT
             c.rowid AS adicionado,
             c.*,
-            f.data_lancamento,
+            COALESCE(f.data_lancamento, s.data_primeiro_episodio) AS data_lancamento,
             f.duracao,
             s.status_producao,
             a.id_avaliacao,
@@ -286,17 +294,17 @@ export async function obterConteudoPorIdDb(idTmdb) {
             if (!episodiosPorTemporada.has(ep.id_tmdb_temporada)) {
                 episodiosPorTemporada.set(ep.id_tmdb_temporada, []);
             }
-            episodiosPorTemporada.get(ep.id_tmdb_temporada).push({
-                ...ep,
-                assistido: Boolean(ep.assistido)
-            });
+            episodiosPorTemporada.get(ep.id_tmdb_temporada).push(ep);
         }
 
-        temporadas = temporadasRows.map((temp) => ({
-            ...temp,
-            total_episodios: (episodiosPorTemporada.get(temp.id_tmdb_temporada) || []).length,
-            episodios: episodiosPorTemporada.get(temp.id_tmdb_temporada) || []
-        }));
+        temporadas = temporadasRows.map((temp) => {
+            const eps = episodiosPorTemporada.get(temp.id_tmdb_temporada) || [];
+            return {
+                ...temp,
+                total_episodios: eps.length > 0 ? eps.length : (temp.total_episodios || 0),
+                episodios: eps
+            };
+        });
     }
 
     return {
@@ -358,22 +366,23 @@ export async function salvarConteudoDb({
             );
         } else {
             await db.run(
-                'INSERT INTO serie (id_tmdb, status_producao) VALUES (?, ?)',
-                [id_tmdb, status_producao]
+                'INSERT INTO serie (id_tmdb, data_primeiro_episodio, status_producao) VALUES (?, ?, ?)',
+                [id_tmdb, data_lancamento, status_producao]
             );
 
             for (const temp of temporadas) {
                 if (!temp.id_tmdb_temporada && temp.id_tmdb_temporada !== 0) continue;
                 await db.run(
                     `
-                    INSERT OR IGNORE INTO temporada (id_tmdb_temporada, id_tmdb_serie, numero_temporada, nome)
-                    VALUES (?, ?, ?, ?)
+                        INSERT OR IGNORE INTO temporada (id_tmdb_temporada, id_tmdb_serie, numero_temporada, nome, total_episodios)
+                  VALUES (?, ?, ?, ?, ?)
                     `,
                     [
                         temp.id_tmdb_temporada,
                         id_tmdb,
                         temp.numero_temporada ?? 0,
-                        temp.nome || `Temporada ${temp.numero_temporada ?? 0}`
+                        temp.nome || `Temporada ${temp.numero_temporada ?? 0}`,
+                        temp.total_episodios || 0
                     ]
                 );
 
@@ -381,21 +390,17 @@ export async function salvarConteudoDb({
                     if (!ep.id_tmdb_episodio) continue;
                     await db.run(
                         `
-                        INSERT OR IGNORE INTO episodio (
-                            id_tmdb_episodio, id_tmdb_temporada, numero_episodio,
-                            titulo, sinopse, duracao, data_exibicao, assistido
+                            INSERT OR IGNORE INTO episodio (
+                            id_tmdb_episodio, id_tmdb_temporada, numero_episodio, titulo, duracao
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?)
                         `,
                         [
                             ep.id_tmdb_episodio,
                             temp.id_tmdb_temporada,
                             ep.numero_episodio ?? 0,
                             ep.titulo || null,
-                            ep.sinopse || null,
-                            ep.duracao || null,
-                            ep.data_exibicao || null,
-                            ep.assistido ? 1 : 0
+                            ep.duracao || null
                         ]
                     );
                 }
@@ -602,21 +607,17 @@ export async function salvarTemporadaDb(idTmdbSerie, { id_tmdb_temporada, numero
             if (!ep.id_tmdb_episodio) continue;
             await db.run(
                 `
-                INSERT OR IGNORE INTO episodio (
-                    id_tmdb_episodio, id_tmdb_temporada, numero_episodio,
-                    titulo, sinopse, duracao, data_exibicao, assistido
+                    INSERT OR IGNORE INTO episodio (
+                    id_tmdb_episodio, id_tmdb_temporada, numero_episodio, titulo, duracao
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?)
                 `,
                 [
                     ep.id_tmdb_episodio,
                     id_tmdb_temporada,
                     ep.numero_episodio ?? 0,
                     ep.titulo || null,
-                    ep.sinopse || null,
-                    ep.duracao || null,
-                    ep.data_exibicao || null,
-                    ep.assistido ? 1 : 0
+                    ep.duracao || null
                 ]
             );
         }

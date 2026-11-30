@@ -47,12 +47,12 @@
 .stat-icon {
     display: grid;
     place-items: center;
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
     border-radius: 10px;
     margin-bottom: 12px;
-    background: color-mix(in srgb, var(--c) 18%, transparent);
-    color: var(--c);
+    background: rgba(139, 92, 246, 0.14);
+    border: 1px solid rgba(167, 139, 250, 0.22);
 }
 
 .stat strong {

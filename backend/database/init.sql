@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS filme (
 -- 3. Especialização: Série
 CREATE TABLE IF NOT EXISTS serie (
     id_tmdb INTEGER PRIMARY KEY,
+    data_primeiro_episodio DATE,
     status_producao TEXT,
     FOREIGN KEY (id_tmdb) REFERENCES conteudo(id_tmdb) ON DELETE CASCADE
     );
@@ -55,6 +56,7 @@ CREATE TABLE IF NOT EXISTS temporada (
     id_tmdb_serie INTEGER NOT NULL,
     numero_temporada INTEGER NOT NULL,
     nome TEXT,
+    total_episodios INTEGER DEFAULT 0,
     FOREIGN KEY (id_tmdb_serie) REFERENCES serie(id_tmdb) ON DELETE CASCADE
     );
 
@@ -64,9 +66,6 @@ CREATE TABLE IF NOT EXISTS episodio (
     id_tmdb_temporada INTEGER NOT NULL,
     numero_episodio INTEGER NOT NULL,
     titulo TEXT,
-    sinopse TEXT,
     duracao INTEGER,
-    data_exibicao DATE,
-    assistido BOOLEAN DEFAULT 0,
     FOREIGN KEY (id_tmdb_temporada) REFERENCES temporada(id_tmdb_temporada) ON DELETE CASCADE
     );

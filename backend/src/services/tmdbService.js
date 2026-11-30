@@ -4,6 +4,22 @@ const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w500';
 const DEFAULT_LANGUAGE = 'pt-BR';
 
+const GENEROS_PT = {
+    'Action & Adventure': ['Ação', 'Aventura'],
+    'Sci-Fi & Fantasy': ['Ficção científica', 'Fantasia'],
+    'War & Politics': ['Guerra', 'Política'],
+    'Kids': ['Infantil'],
+    'News': ['Notícias'],
+    'Reality': ['Reality Show'],
+    'Soap': ['Novela'],
+    'Talk': ['Talk Show'],
+};
+
+function normalizarGeneros(genres = []) {
+    const lista = genres.flatMap((g) => GENEROS_PT[g.name] || [g.name]);
+    return [...new Set(lista)];
+}
+
 function getApiKey() {
     const apiKey = process.env.TMDB_API_KEY;
     if (!apiKey || apiKey === 'sua_chave_aqui') {
@@ -100,7 +116,7 @@ export async function buscarDetalhesFilme(idTmdb) {
         data_lancamento: data.release_date || null,
         duracao: data.runtime || null,
         nota_tmdb: typeof data.vote_average === 'number' ? Number(data.vote_average.toFixed(1)) : null,
-        generos: (data.genres || []).map((g) => g.name)
+        generos: normalizarGeneros(data.genres)
     };
 }
 
@@ -115,7 +131,7 @@ export async function buscarDetalhesSerie(idTmdb) {
         status_producao: data.status || null,
         data_lancamento: data.first_air_date || null,
         nota_tmdb: typeof data.vote_average === 'number' ? Number(data.vote_average.toFixed(1)) : null,
-        generos: (data.genres || []).map((g) => g.name),
+        generos: normalizarGeneros(data.genres),
         temporadas: (data.seasons || []).map((s) => ({
             id_tmdb_temporada: s.id,
             id_tmdb_serie: data.id,
